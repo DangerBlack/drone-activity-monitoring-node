@@ -3,6 +3,39 @@
 Newest entries first. Each entry: what was done, decisions taken, what is
 still open. The design spec is `CLAUDE.md` (Italian).
 
+## 2026-11-29 — Toolchain installed, first firmware build (M1)
+
+### Done
+
+- Installed `espup`, `ldproxy`, `espflash` 4.7.0 and the Xtensa Rust
+  toolchain (channel `esp`, Rust 1.97) with `espup install --targets esp32s3`.
+  Before any firmware build: `. ~/export-esp.sh`.
+- First firmware build succeeds against **ESP-IDF 5.5.5** (picked by
+  `esp-idf-sys` 0.39). Debug image: 858 KB (BT/Wi-Fi drivers not linked yet).
+- Checked that every option in `sdkconfig.defaults` ended up in the
+  generated `sdkconfig` (octal PSRAM, NimBLE 5.0 + extended advertising,
+  coexistence, FAT long file names, certificate bundle, 16 MB flash).
+
+### Problems found and how they were fixed
+
+- **LLVM Xtensa backend crash** while compiling `sentinel-core`:
+  `Cannot select: XtensaISD::PCREL_WRAPPER TargetConstantPool [2 x float]`
+  inside serde_json's `f32` deserialisation. Present at every opt-level.
+  The ESP32-S3 FPU is single precision, so `f32` constants go through the
+  path with the bug; `f64` is done in software and avoids it. Workaround:
+  the outbox `Payload` uses only `f64` (comment in `outbox.rs`). Rule from
+  now on: **do not deserialise `f32` with serde on this target.**
+- **`esp-idf-svc` 0.54.2 build error** `cannot find function
+  mbuf_from_slice`: its NimBLE `ext_adv_set_data` needs a helper that only
+  exists when the NimBLE GATT server is compiled in, which depends on the
+  peripheral role. Workaround: `CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=y` and
+  `CONFIG_BT_NIMBLE_GATT_SERVER=y`. The firmware still never advertises.
+
+### Open
+
+- Flash on real hardware (board not here yet) and check the self-test output.
+- M2 SD mount, M4 live capture, M7/M8 `Platform` implementation.
+
 ## 2026-11-29 — Board-independent core + firmware scaffolding
 
 The board has not arrived yet, so the work focused on everything that can be

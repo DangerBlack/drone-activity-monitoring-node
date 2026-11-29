@@ -46,13 +46,17 @@ pub enum State {
 
 /// Tutto cio' che serve a comporre i messaggi, congelato al momento
 /// dell'evento (il testo si genera all'invio).
+///
+/// Solo `f64`, niente `f32`: la deserializzazione serde_json di un `f32`
+/// manda in crash il backend LLVM Xtensa (toolchain esp 1.97, "Cannot
+/// select XtensaISD::PCREL_WRAPPER" su un constant pool `[2 x float]`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Payload {
     pub serial: String,
     pub id_known: bool,
     pub trust: String,
     pub trust_worst: String,
-    pub score: f32,
+    pub score: f64,
     #[serde(default)]
     pub reasons: String,
     pub spoofer: Option<String>,
@@ -65,9 +69,9 @@ pub struct Payload {
     pub duration_s: u64,
     pub drone_lat: Option<f64>,
     pub drone_lon: Option<f64>,
-    pub alt_m: Option<f32>,
-    pub height_m: Option<f32>,
-    pub speed_mps: Option<f32>,
+    pub alt_m: Option<f64>,
+    pub height_m: Option<f64>,
+    pub speed_mps: Option<f64>,
     pub pilot_lat: Option<f64>,
     pub pilot_lon: Option<f64>,
     pub pilot_kind: Option<String>,
@@ -85,7 +89,7 @@ impl Payload {
             id_known: s.id_known,
             trust: s.verdict.name().to_ascii_uppercase(),
             trust_worst: e.worst_verdict.name().to_ascii_uppercase(),
-            score: s.score,
+            score: s.score as f64,
             reasons: s.reasons.clone(),
             spoofer: s.spoofer.map(str::to_string),
             time: e.at.display(),
@@ -96,9 +100,9 @@ impl Payload {
             duration_s: e.duration_s(),
             drone_lat: s.drone_pos.map(|p| p.0),
             drone_lon: s.drone_pos.map(|p| p.1),
-            alt_m: s.drone_alt_m,
-            height_m: s.height_m,
-            speed_mps: s.speed_mps,
+            alt_m: s.drone_alt_m.map(f64::from),
+            height_m: s.height_m.map(f64::from),
+            speed_mps: s.speed_mps.map(f64::from),
             pilot_lat: s.pilot_pos.map(|p| p.0),
             pilot_lon: s.pilot_pos.map(|p| p.1),
             pilot_kind: s.pilot_kind.map(str::to_string),

@@ -53,7 +53,7 @@ fn serial_line(p: &Payload) -> String {
     }
 }
 
-fn opt_f(v: Option<f32>, unit: &str) -> String {
+fn opt_f(v: Option<f64>, unit: &str) -> String {
     v.map(|x| format!("{x:.1} {unit}")).unwrap_or_else(|| "n/d".into())
 }
 

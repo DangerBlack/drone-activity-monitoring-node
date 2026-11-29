@@ -500,8 +500,10 @@ vale sempre una consulenza.
   su laptop (`cd sentinel-core && cargo test`): 38 test, inclusi pcap reali
   OpenDroneID (Wi-Fi beacon, NAN, BT5 Long Range) e spoofer noti (tutti
   `SPOOFED` con firma dello strumento).
-- **firmware**: solo M1 (scaffolding + autotest). NON ancora compilato:
-  toolchain `espup` da installare. Da fare: sd.rs (M2 mount), rid_capture.rs
+- **firmware**: M1 (scaffolding + autotest) compila con ESP-IDF 5.5.5
+  (toolchain esp, Rust 1.97; prima `. ~/export-esp.sh`). Non ancora flashato.
+  ATTENZIONE: niente deserializzazione serde di `f32` sul target (crash LLVM
+  Xtensa, vedi docs/DEVLOG.md). Da fare: sd.rs (M2 mount), rid_capture.rs
   (M4, rischio principale), platform.rs (M7/M8: Wi-Fi on-demand, SNTP, HTTP).
 - Board non ancora arrivata: nessuna prova su hardware.
 
