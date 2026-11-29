@@ -3,6 +3,13 @@
 Newest entries first. Each entry: what was done, decisions taken, what is
 still open. The design spec is `CLAUDE.md` (Italian).
 
+## 2026-11-29 — Serial and Telegram messages in English
+
+All serial log lines, config warnings, window-report errors and Telegram
+texts (notifications, SD alerts, snooze confirmations and button) are now
+in English. Snooze expiry reads "until 14:30" or, without NTP, "for 3h 00m".
+Code comments in `damn-core` are still partly in Italian.
+
 ## 2026-11-29 — Renamed to D.A.M.N.
 
 The project was "Drone Remote ID Sentinel" while the folder and the GitHub

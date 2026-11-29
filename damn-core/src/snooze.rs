@@ -79,16 +79,16 @@ impl SnoozeTable {
     }
 
     /// Silenzia `serial` per `duration_s` da `now`. Ritorna la scadenza
-    /// leggibile.
+    /// leggibile ("until 14:30" / "for 3h 00m").
     pub fn snooze(&mut self, serial: &str, now: &Timestamp, duration_s: u64) -> io::Result<String> {
         let (exp, shown) = match now.unix_ms {
             Some(ms) => {
                 let t = ms / 1000 + duration_s;
-                (Expiry::Unix(t), Timestamp { mono_ms: 0, unix_ms: Some(t * 1000), boot_id: now.boot_id }.hhmm())
+                (Expiry::Unix(t), format!("until {}", Timestamp { mono_ms: 0, unix_ms: Some(t * 1000), boot_id: now.boot_id }.hhmm()))
             }
             None => (
                 Expiry::Boot { boot_id: now.boot_id, mono_ms: now.mono_ms + duration_s * 1000 },
-                format!("tra {}", crate::clock::human_duration(duration_s)),
+                format!("for {}", crate::clock::human_duration(duration_s)),
             ),
         };
         self.entries.retain(|(s, _)| s != serial);
@@ -131,7 +131,7 @@ mod tests {
         let p = d.path().join("snooze.txt");
         let base = 1_795_910_400;
         let mut tb = SnoozeTable::load(&p).unwrap();
-        assert_eq!(tb.snooze("SN1", &t(0, Some(base), 1), 10_800).unwrap(), "03:00 UTC");
+        assert_eq!(tb.snooze("SN1", &t(0, Some(base), 1), 10_800).unwrap(), "until 03:00 UTC");
         assert!(tb.is_snoozed("SN1", &t(0, Some(base + 100), 1)));
         assert!(!tb.is_snoozed("SN2", &t(0, Some(base + 100), 1)));
 

@@ -41,7 +41,7 @@ impl TgError {
 impl std::fmt::Display for TgError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            TgError::Network(e) => write!(f, "rete: {e}"),
+            TgError::Network(e) => write!(f, "network: {e}"),
             TgError::RetryAfter(s) => write!(f, "429 retry_after={s}s"),
             TgError::Api { code, description } => write!(f, "API {code}: {description}"),
         }
@@ -203,7 +203,7 @@ pub fn snooze_keyboard(serial: &str) -> Value {
 
 /// Keyboard di conferma (sostituisce il bottone dopo lo snooze).
 pub fn snoozed_keyboard(until: &str) -> Value {
-    json!({ "inline_keyboard": [[{ "text": format!("😴 Silenziato fino a {until}"), "callback_data": "noop" }]] })
+    json!({ "inline_keyboard": [[{ "text": format!("😴 Snoozed {until}"), "callback_data": "noop" }]] })
 }
 
 #[cfg(test)]

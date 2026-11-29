@@ -192,7 +192,7 @@ fn full_chain_with_snooze_and_reboot() {
     let kinds: Vec<&str> = sends.iter().map(|(m, _)| m.as_str()).collect();
     assert_eq!(kinds, ["sendMessage", "sendMessage", "sendLocation", "sendLocation"]); // 1° = 429
     let text = sends[1].1["text"].as_str().unwrap();
-    assert!(text.contains("1596F3507452") && text.contains("PLAUSIBLE") && text.contains("ID evento: 1596F3507452@"));
+    assert!(text.contains("1596F3507452") && text.contains("PLAUSIBLE") && text.contains("Event ID: 1596F3507452@"));
     assert!(text.contains("RSSI: -68 dBm"));
     assert!(sends[1].1.get("reply_markup").is_none());
     assert_eq!(sends[3].1["reply_markup"]["inline_keyboard"][0][0]["callback_data"], "snooze:1596F3507452");
@@ -283,8 +283,8 @@ fn spoofed_drone_is_logged_and_notified_with_verdict() {
     drop(ob);
     let msgs = damn_core::notify::render(&rec);
     let damn_core::notify::Part::Text(text) = &msgs[0].part else { panic!() };
-    assert!(text.contains("🚨") && text.contains("Firma spoofer nota: jjshoots/RemoteIDSpoofer"), "{text}");
-    assert!(text.contains("nessun Basic ID"));
+    assert!(text.contains("🚨") && text.contains("Known spoofer signature: jjshoots/RemoteIDSpoofer"), "{text}");
+    assert!(text.contains("no Basic ID"));
 }
 
 #[test]
@@ -345,9 +345,9 @@ fn sd_failure_is_detected_alerted_and_recovered() {
     assert_eq!(p.health_urls.last().unwrap(), "https://hc-ping.com/abc/fail", "segnalato subito, fuori intervallo");
     let sends = p.sends();
     let first = sends[0].1["text"].as_str().unwrap();
-    assert!(first.contains("Scheda SD in errore"), "avviso per primo: {first}");
+    assert!(first.contains("SD card failing"), "avviso per primo: {first}");
     let appear = sends[1].1["text"].as_str().unwrap();
-    assert!(appear.contains("1596F3507452") && appear.contains("NON salvato su SD"), "{appear}");
+    assert!(appear.contains("1596F3507452") && appear.contains("NOT saved on the SD card"), "{appear}");
     assert_eq!(sends.len(), 4, "avviso + testo + 2 posizioni");
     assert!(app::lock(&shared.fallback).is_empty());
     p.calls.clear();
@@ -372,7 +372,7 @@ fn sd_failure_is_detected_alerted_and_recovered() {
     assert!(net.due(p.now), "avviso di ripristino + healthcheck di nuovo ok");
     let rep = net.run_window(&mut p);
     assert_eq!(rep.alerts, 1);
-    assert!(p.sends()[0].1["text"].as_str().unwrap().contains("di nuovo scrivibile"));
+    assert!(p.sends()[0].1["text"].as_str().unwrap().contains("writable again"));
     assert_eq!(p.health_urls.last().unwrap(), "https://hc-ping.com/abc");
 }
 
@@ -397,7 +397,7 @@ fn internal_fallback_is_adopted_when_the_card_returns() {
     assert!(cfg2.has_telegram());
     let (shared, notes) = app::boot(&fallback, &cfg2, 0).unwrap();
     assert!(notes[0].contains("boot #2"));
-    app::lock(&shared.storage).set_degraded("SD assente");
+    app::lock(&shared.storage).set_degraded("No SD card");
     let net = NetService::new(&cfg2, &fallback, shared.clone());
     let mut pipe = Pipeline::new(&cfg2, shared.clone());
     fly(&mut pipe, 1_000, 5);
@@ -412,7 +412,7 @@ fn internal_fallback_is_adopted_when_the_card_returns() {
     p.now = 200_000;
     let rep = net.run_window(&mut p);
     assert_eq!(rep.alerts, 1);
-    assert!(p.sends()[0].1["text"].as_str().unwrap().contains("SD assente"));
+    assert!(p.sends()[0].1["text"].as_str().unwrap().contains("No SD card"));
     assert!(p.health_urls.iter().all(|u| u.ends_with("/fail")), "{:?}", p.health_urls);
     assert_eq!(app::lock(&shared.outbox).len(), 0, "inviata dalla memoria interna");
     pipe.tick(200_000); // DEPART: accodato sulla memoria interna

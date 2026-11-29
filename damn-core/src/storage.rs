@@ -81,8 +81,8 @@ impl StorageHealth {
         if self.alerted {
             self.alerted = false;
             self.recovered = Some(format!(
-                "✅ Scheda SD di nuovo scrivibile dopo {dur}.\nScritture perse durante il guasto: {lost} \
-                 (righe di log o notifiche non salvate)."
+                "✅ SD card writable again after {dur}.\nWrites lost during the outage: {lost} \
+                 (log rows or notifications not saved)."
             ));
         }
         was_failing.then(|| {
@@ -144,10 +144,10 @@ impl StorageHealth {
         if self.is_failing() && !self.alerted {
             let err = self.last_error.as_deref().unwrap_or("?");
             out.push(Alert::Failing(format!(
-                "⚠️ Scheda SD in errore: le prove NON vengono salvate.\nUltimo errore: {err}\n\
-                 Le notifiche dei droni arrivano lo stesso (da memoria, finché c'è spazio). \
-                 Controlla la scheda e i cavetti; se il guasto continua il dispositivo si riavvia \
-                 da solo tra {} min.",
+                "⚠️ SD card failing: evidence is NOT being saved.\nLast error: {err}\n\
+                 Drone notifications still arrive (from memory, while there is room). \
+                 Check the card and the wires; if the failure persists the device restarts \
+                 by itself in {} min.",
                 RESTART_AFTER_MS / 60_000
             )));
         }

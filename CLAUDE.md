@@ -438,6 +438,7 @@ Su ESP-IDF la SD montata e' un path VFS: `damn-core` usa `std::fs`.
 - Snooze ricevuto senza NTP: vale solo per quel boot. Con orologio non
   valutabile si notifica (meglio un messaggio in piu').
 - Callback snooze accettati solo dalla `telegram_chat` configurata.
+- **Lingua**: messaggi su seriale e testi Telegram in inglese.
 - **SD guasta** (`storage.rs`): 3 scritture fallite di fila -> avviso Telegram diretto, healthcheck
   `<url>/fail`, notifiche da coda in RAM (max 32) con nota "NON salvato su
   SD"; al ripristino riga `STORAGE` con la finestra del guasto. Guasto per

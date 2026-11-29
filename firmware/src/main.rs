@@ -116,8 +116,8 @@ fn main() {
             &format!("adopted from internal flash: log_files={} notifications={}", a.log_files, a.notifications),
         );
         app::lock(&shared.storage).set_boot_alert(format!(
-            "✅ Scheda SD di nuovo disponibile.\nRecuperati dalla memoria interna {} file di prove (in logs/{}/) \
-             e {} notifiche in sospeso.",
+            "✅ SD card available again.\nRecovered from internal memory: {} evidence files (in logs/{}/) \
+             and {} pending notifications.",
             a.log_files,
             app::ADOPTED_LOGS,
             a.notifications
@@ -126,9 +126,9 @@ fn main() {
     if let Some(err) = &sd_error {
         shared.log_system(now, "STORAGE", &format!("boot without SD ({err}): evidence on internal flash"));
         app::lock(&shared.storage).set_degraded(format!(
-            "⚠️ Scheda SD non leggibile all'avvio ({err}).\nLe prove vengono salvate nella memoria interna \
-             (circa 9 MB) e verranno copiate sulla SD quando torna.\nControlla scheda e cavetti, poi spegni e \
-             riaccendi il dispositivo."
+            "⚠️ SD card not readable at boot ({err}).\nEvidence is being saved to internal memory \
+             (about 9 MB) and will be copied to the card when it is back.\nCheck the card and the wires, then \
+             power the device off and on."
         ));
     }
 

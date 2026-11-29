@@ -187,7 +187,7 @@ pub fn parse(text: &str) -> (Config, Vec<Warning>) {
             continue;
         }
         let Some((k, v)) = line.split_once('=') else {
-            warns.push(Warning { line: lineno, message: "riga senza '=' ignorata".into() });
+            warns.push(Warning { line: lineno, message: "line without '=' ignored".into() });
             continue;
         };
         let key = k.trim().to_ascii_lowercase();
@@ -203,12 +203,12 @@ pub fn parse(text: &str) -> (Config, Vec<Warning>) {
     if cfg.wifi_ssid.is_none() {
         warns.push(Warning {
             line: 0,
-            message: "wifi_ssid assente: modalita' degradata (ascolto + log, nessuna rete)".into(),
+            message: "wifi_ssid missing: degraded mode (listen + log, no network)".into(),
         });
     } else if !cfg.has_telegram() {
         warns.push(Warning {
             line: 0,
-            message: "telegram_token/telegram_chat assenti: notifiche disabilitate (restano in outbox)".into(),
+            message: "telegram_token/telegram_chat missing: notifications disabled (kept in the outbox)".into(),
         });
     }
     (cfg, warns)
@@ -223,18 +223,18 @@ fn opt_string(v: &str) -> Option<String> {
 }
 
 fn secs(v: &str, min: u64, max: u64) -> Result<u64, String> {
-    let n: u64 = v.parse().map_err(|_| "non e' un intero".to_string())?;
+    let n: u64 = v.parse().map_err(|_| "not an integer".to_string())?;
     if n < min || n > max {
-        return Err(format!("fuori intervallo [{min}, {max}]"));
+        return Err(format!("out of range [{min}, {max}]"));
     }
     Ok(n)
 }
 
 fn pin(v: &str) -> Result<u8, String> {
-    let n: u8 = v.parse().map_err(|_| "pin non valido".to_string())?;
+    let n: u8 = v.parse().map_err(|_| "invalid pin".to_string())?;
     // ESP32-S3: GPIO 0..=48.
     if n > 48 {
-        return Err("GPIO fuori intervallo (0..=48)".into());
+        return Err("GPIO out of range (0..=48)".into());
     }
     Ok(n)
 }
@@ -247,7 +247,7 @@ fn apply(c: &mut Config, key: &str, v: &str) -> Result<(), String> {
         "telegram_chat" => c.telegram_chat = opt_string(v),
         "healthcheck_url" => {
             if !v.is_empty() && !v.starts_with("https://") && !v.starts_with("http://") {
-                return Err("deve iniziare con https://".into());
+                return Err("must start with https://".into());
             }
             c.healthcheck_url = opt_string(v)
         }
@@ -258,12 +258,12 @@ fn apply(c: &mut Config, key: &str, v: &str) -> Result<(), String> {
         "snooze_duration_s" => c.snooze_duration_s = secs(v, 60, 7 * 86_400)?,
         "wifi_connect_timeout_s" => c.wifi_connect_timeout_s = secs(v, 3, 120)?,
         "wifi_channel" => c.wifi_channel = secs(v, 1, 13)? as u8,
-        "log_max_bytes" => c.log_max_bytes = v.parse().map_err(|_| "non e' un intero".to_string())?,
+        "log_max_bytes" => c.log_max_bytes = v.parse().map_err(|_| "not an integer".to_string())?,
         "sd_cs" => c.sd_cs = pin(v)?,
         "sd_sck" => c.sd_sck = pin(v)?,
         "sd_mosi" => c.sd_mosi = pin(v)?,
         "sd_miso" => c.sd_miso = pin(v)?,
-        _ => return Err("chiave sconosciuta, ignorata".into()),
+        _ => return Err("unknown key, ignored".into()),
     }
     Ok(())
 }
@@ -277,7 +277,7 @@ pub fn load(path: &Path) -> (Config, Vec<Warning>) {
         }
         Err(e) => {
             let (cfg, mut w) = parse("");
-            w.insert(0, Warning { line: 0, message: format!("{} non leggibile ({e}): uso i default", path.display()) });
+            w.insert(0, Warning { line: 0, message: format!("{} not readable ({e}): using defaults", path.display()) });
             (cfg, w)
         }
     }
@@ -348,6 +348,6 @@ mod tests {
     fn missing_file_falls_back() {
         let (c, w) = load(Path::new("/definitely/not/here/config.txt"));
         assert_eq!(c.mode(), Mode::Offline);
-        assert!(w[0].message.contains("non leggibile"));
+        assert!(w[0].message.contains("not readable"));
     }
 }

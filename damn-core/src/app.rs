@@ -104,15 +104,15 @@ impl Shared {
                     log::warn!("{note}");
                     let row = LogRow::system(self.now(mono_ms), "STORAGE", &note);
                     if let Err(e) = lock(&self.evidence).append(&row) {
-                        log::error!("evidence log: riga STORAGE non scritta: {e}");
+                        log::error!("evidence log: STORAGE row not written: {e}");
                     }
                 }
                 Some(v)
             }
             Err(e) => {
-                log::error!("SD: {what} fallito: {e}");
+                log::error!("SD: {what} failed: {e}");
                 if lock(&self.storage).error(mono_ms, what, &e) {
-                    log::error!("SD: dichiarata GUASTA, prove non salvate");
+                    log::error!("SD: declared FAILING, evidence is not being saved");
                 }
                 None
             }
@@ -132,7 +132,7 @@ impl Shared {
         }
         if q.len() >= MAX_FALLBACK {
             if let Some(old) = q.pop_front() {
-                log::error!("coda in memoria piena: notifica {} persa", old.id);
+                log::error!("in-memory queue full: notification {} lost", old.id);
             }
         }
         q.push_back(rec);
@@ -303,7 +303,7 @@ impl Pipeline {
             // 2) Notifica, salvo snooze.
             let Some(rec) = Record::from_event(e) else { continue };
             if lock(&self.shared.snooze).is_snoozed(&e.sighting.key, &e.at) {
-                log::info!("{} in snooze: notifica {} saltata (evento loggato)", e.sighting.key, rec.id);
+                log::info!("{} snoozed: notification {} skipped (event logged)", e.sighting.key, rec.id);
                 continue;
             }
             let r = lock(&self.shared.outbox).enqueue(rec.clone());
@@ -462,7 +462,7 @@ impl NetService {
                 if ok {
                     self.health_reported_failing = bad;
                 } else {
-                    rep.errors.push("healthcheck fallito".into());
+                    rep.errors.push("healthcheck failed".into());
                 }
             }
         }
@@ -496,7 +496,7 @@ impl NetService {
                     rep.alerts += 1;
                 }
                 Err(e) => {
-                    rep.errors.push(format!("avviso SD: {e}"));
+                    rep.errors.push(format!("SD alert: {e}"));
                     return;
                 }
             }
@@ -528,11 +528,11 @@ impl NetService {
                             if let (Some(c), Some(m)) = (cb.chat_id, cb.message_id) {
                                 let _ = tg.edit_reply_markup(p.http(), c, m, &telegram::snoozed_keyboard(&until));
                             }
-                            format!("Notifiche per {serial} silenziate fino a {until}")
+                            format!("Notifications for {serial} snoozed {until}")
                         }
                         None => {
-                            rep.errors.push("snooze: SD in errore".into());
-                            "Errore SD: snooze non salvato".to_string()
+                            rep.errors.push("snooze: SD failing".into());
+                            "SD error: snooze not saved".to_string()
                         }
                     }
                 }
@@ -543,7 +543,7 @@ impl NetService {
         if !cbs.is_empty() {
             let r = fsutil::write_u64(&self.offset_path, self.offset);
             if self.shared.check(p.mono_ms(), "offset", r).is_none() {
-                rep.errors.push("offset: SD in errore".into());
+                rep.errors.push("offset: SD failing".into());
             }
         }
     }
@@ -600,7 +600,7 @@ impl NetService {
             }
             let r = lock(&self.shared.outbox).mark_sending(&id);
             if self.shared.check(mono, "outbox", r).is_none() {
-                rep.errors.push("outbox: SD in errore".into());
+                rep.errors.push("outbox: SD failing".into());
                 return; // SD in errore: inutile proseguire
             }
             let shared = self.shared.clone();
@@ -612,7 +612,7 @@ impl NetService {
                 Ok(()) => {
                     let r = lock(&self.shared.outbox).complete(&id);
                     if self.shared.check(mono, "outbox", r).is_none() {
-                        rep.errors.push("outbox: SD in errore".into());
+                        rep.errors.push("outbox: SD failing".into());
                     }
                     rep.sent += 1;
                 }
@@ -620,7 +620,7 @@ impl NetService {
                     let permanent = e.is_permanent();
                     let r = lock(&self.shared.outbox).failed(&id, permanent);
                     self.shared.check(mono, "outbox", r);
-                    rep.errors.push(format!("invio {id}: {e}"));
+                    rep.errors.push(format!("send {id}: {e}"));
                     if !permanent {
                         return; // rete giu' o rate limit lungo: prossima finestra
                     }
@@ -631,7 +631,7 @@ impl NetService {
 
     /// Notifiche tenute in RAM perche' l'outbox su SD non era scrivibile.
     fn flush_fallback(&mut self, tg: &Telegram, p: &mut dyn Platform, rep: &mut WindowReport) {
-        const NOTE: &str = "⚠️ Evento NON salvato su SD (scheda in errore): questa notifica è l'unica traccia.";
+        const NOTE: &str = "⚠️ Event NOT saved on the SD card (card failing): this notification is the only record.";
         loop {
             let Some(mut rec) = lock(&self.shared.fallback).front().cloned() else { return };
             let now = self.shared.now(p.mono_ms());
@@ -649,7 +649,7 @@ impl NetService {
                     rep.sent += 1;
                 }
                 Err(e) => {
-                    rep.errors.push(format!("invio {} (memoria): {e}", rec.id));
+                    rep.errors.push(format!("send {} (memory): {e}", rec.id));
                     if e.is_permanent() {
                         rec.permanent_failures += 1;
                     }

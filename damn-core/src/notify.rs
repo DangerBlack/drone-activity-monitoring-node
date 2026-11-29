@@ -35,12 +35,12 @@ fn trust_badge(v: &str) -> &'static str {
 }
 
 fn trust_line(p: &Payload) -> String {
-    let mut s = format!("Affidabilità: {} {} (score {:.2})", trust_badge(&p.trust), p.trust, p.score);
+    let mut s = format!("Trust: {} {} (score {:.2})", trust_badge(&p.trust), p.trust, p.score);
     if !p.reasons.is_empty() {
-        s.push_str(&format!("\nMotivi: {}", p.reasons.replace('|', ", ")));
+        s.push_str(&format!("\nReasons: {}", p.reasons.replace('|', ", ")));
     }
     if let Some(sp) = &p.spoofer {
-        s.push_str(&format!("\nFirma spoofer nota: {sp}"));
+        s.push_str(&format!("\nKnown spoofer signature: {sp}"));
     }
     s
 }
@@ -49,65 +49,65 @@ fn serial_line(p: &Payload) -> String {
     if p.id_known {
         format!("Serial: {}", p.serial)
     } else {
-        format!("Serial: (nessun Basic ID trasmesso) {}", p.serial)
+        format!("Serial: (no Basic ID transmitted) {}", p.serial)
     }
 }
 
 fn opt_f(v: Option<f64>, unit: &str) -> String {
-    v.map(|x| format!("{x:.1} {unit}")).unwrap_or_else(|| "n/d".into())
+    v.map(|x| format!("{x:.1} {unit}")).unwrap_or_else(|| "n/a".into())
 }
 
 fn pilot_label(kind: Option<&str>) -> &'static str {
     match kind {
-        Some("live") => "pilota (posizione live)",
-        Some("takeoff") => "punto di decollo",
-        Some("fixed") => "pilota (posizione dichiarata)",
-        _ => "pilota",
+        Some("live") => "pilot (live position)",
+        Some("takeoff") => "take-off point",
+        Some("fixed") => "pilot (declared position)",
+        _ => "pilot",
     }
 }
 
 pub fn appear_text(p: &Payload, event_id: &str) -> String {
-    let mut t = String::from("🚁 DRONE RILEVATO\n");
+    let mut t = String::from("🚁 DRONE DETECTED\n");
     t.push_str(&serial_line(p));
     t.push('\n');
     t.push_str(&trust_line(p));
     t.push('\n');
     let height = p.height_m.map(|h| format!(" (h {h:.1} m)")).unwrap_or_default();
-    t.push_str(&format!("Quota: {}{height}\n", opt_f(p.alt_m, "m")));
-    t.push_str(&format!("Velocità: {}\n", opt_f(p.speed_mps, "m/s")));
-    t.push_str(&format!("Ora: {} [{}]\n", p.time, if p.synced { "SYNCED" } else { "UNSYNCED" }));
-    let rssi = p.rssi.map(|r| format!("{r} dBm")).unwrap_or_else(|| "n/d".into());
+    t.push_str(&format!("Altitude: {}{height}\n", opt_f(p.alt_m, "m")));
+    t.push_str(&format!("Speed: {}\n", opt_f(p.speed_mps, "m/s")));
+    t.push_str(&format!("Time: {} [{}]\n", p.time, if p.synced { "SYNCED" } else { "UNSYNCED" }));
+    let rssi = p.rssi.map(|r| format!("{r} dBm")).unwrap_or_else(|| "n/a".into());
     t.push_str(&format!("RSSI: {rssi} · via {}\n", p.transport));
     if let Some(m) = &p.model {
-        t.push_str(&format!("Modello: {m}\n"));
+        t.push_str(&format!("Model: {m}\n"));
     }
     if let Some(o) = &p.operator_id {
-        t.push_str(&format!("Operatore: {o}\n"));
+        t.push_str(&format!("Operator: {o}\n"));
     }
     match (p.drone_lat, p.drone_lon) {
-        (Some(_), Some(_)) => t.push_str("Segue: posizione drone\n"),
-        _ => t.push_str("Posizione drone: non trasmessa\n"),
+        (Some(_), Some(_)) => t.push_str("Next: drone position\n"),
+        _ => t.push_str("Drone position: not transmitted\n"),
     }
     match (p.pilot_lat, p.pilot_lon) {
-        (Some(_), Some(_)) => t.push_str(&format!("Segue: {}\n", pilot_label(p.pilot_kind.as_deref()))),
-        _ => t.push_str("Posizione pilota/decollo: non trasmessa\n"),
+        (Some(_), Some(_)) => t.push_str(&format!("Next: {}\n", pilot_label(p.pilot_kind.as_deref()))),
+        _ => t.push_str("Pilot/take-off position: not transmitted\n"),
     }
-    t.push_str(&format!("ID evento: {event_id}"));
+    t.push_str(&format!("Event ID: {event_id}"));
     t
 }
 
 pub fn depart_text(p: &Payload, event_id: &str) -> String {
-    let mut t = String::from("🛫 DRONE USCITO\n");
+    let mut t = String::from("🛫 DRONE LEFT\n");
     t.push_str(&serial_line(p));
     t.push('\n');
-    t.push_str(&format!("Ultimo segnale: {}\n", p.last_seen));
-    t.push_str(&format!("Durata presenza: {}\n", human_duration(p.duration_s)));
-    t.push_str(&format!("Affidabilità finale: {} {}", trust_badge(&p.trust), p.trust));
+    t.push_str(&format!("Last signal: {}\n", p.last_seen));
+    t.push_str(&format!("Time present: {}\n", human_duration(p.duration_s)));
+    t.push_str(&format!("Final trust: {} {}", trust_badge(&p.trust), p.trust));
     if p.trust_worst != p.trust {
-        t.push_str(&format!(" (peggiore durante la presenza: {} {})", trust_badge(&p.trust_worst), p.trust_worst));
+        t.push_str(&format!(" (worst while present: {} {})", trust_badge(&p.trust_worst), p.trust_worst));
     }
     t.push('\n');
-    t.push_str(&format!("ID evento: {event_id}"));
+    t.push_str(&format!("Event ID: {event_id}"));
     t
 }
 

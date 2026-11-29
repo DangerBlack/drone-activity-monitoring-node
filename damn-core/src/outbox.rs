@@ -181,7 +181,7 @@ impl Outbox {
                     Ok(_) => {}
                     // Tipicamente l'ultima riga troncata da uno spegnimento
                     // durante l'append: l'evento e' gia' nell'evidence log.
-                    Err(e) => notes.push(format!("outbox riga {} illeggibile, scartata: {e}", i + 1)),
+                    Err(e) => notes.push(format!("outbox line {} unreadable, skipped: {e}", i + 1)),
                 }
             }
         }
@@ -192,7 +192,7 @@ impl Outbox {
         let mut done = Vec::new();
         for r in &ob.records {
             if r.state == State::Sending && ob.marker(&r.id).exists() {
-                notes.push(format!("outbox: {} gia' inviato prima del riavvio, chiuso", r.id));
+                notes.push(format!("outbox: {} already sent before the restart, closed", r.id));
                 done.push(r.id.clone());
             }
         }
@@ -214,7 +214,7 @@ impl Outbox {
         }
         let pending = ob.records.iter().filter(|r| r.state != State::Failed).count();
         if pending > 0 {
-            notes.push(format!("outbox: {pending} notifiche in attesa dal boot precedente"));
+            notes.push(format!("outbox: {pending} notifications pending from the previous boot"));
         }
         Ok((ob, notes))
     }
@@ -368,7 +368,7 @@ mod tests {
         }
         let (mut ob, notes) = Outbox::open(d.path()).unwrap();
         assert_eq!(ob.sendable_ids(), vec!["A/APPEAR", "B/APPEAR"]);
-        assert!(notes.iter().any(|n| n.contains("2 notifiche")));
+        assert!(notes.iter().any(|n| n.contains("2 notifications")));
         ob.mark_sending("A/APPEAR").unwrap();
         ob.set_progress("A/APPEAR", 2).unwrap();
         ob.complete("A/APPEAR").unwrap();
@@ -403,7 +403,7 @@ mod tests {
         }
         let (ob, notes) = Outbox::open(d.path()).unwrap();
         assert!(ob.is_empty());
-        assert!(notes.iter().any(|n| n.contains("gia' inviato")));
+        assert!(notes.iter().any(|n| n.contains("already sent")));
         assert_eq!(fs::read_dir(d.path().join("sent")).unwrap().count(), 0);
     }
 
@@ -416,12 +416,12 @@ mod tests {
         fs::write(d.path().join("pending.ndjson"), format!("{good}\n{{\"id\":\"B/APP")).unwrap();
         let (ob, notes) = Outbox::open(d.path()).unwrap();
         assert_eq!(ob.len(), 1);
-        assert!(notes.iter().any(|n| n.contains("illeggibile")));
+        assert!(notes.iter().any(|n| n.contains("unreadable")));
         assert_eq!(fs::read_dir(d.path().join("sent")).unwrap().count(), 0);
         // il file e' stato riscritto pulito
         let (ob2, notes2) = Outbox::open(d.path()).unwrap();
         assert_eq!(ob2.len(), 1);
-        assert!(!notes2.iter().any(|n| n.contains("illeggibile")));
+        assert!(!notes2.iter().any(|n| n.contains("unreadable")));
     }
 
     #[test]

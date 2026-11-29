@@ -213,7 +213,7 @@ mod tests {
         let mut log = EvidenceLog::open(d.path(), 300).unwrap();
         let mut paths = Vec::new();
         for i in 0..6 {
-            paths.push(log.append(&LogRow::system(ts(i, Some(1_795_910_400_000)), "CLOCK", "riga")).unwrap());
+            paths.push(log.append(&LogRow::system(ts(i, Some(1_795_910_400_000)), "CLOCK", "row")).unwrap());
         }
         assert!(paths[0].ends_with("rid-20261129.csv"));
         assert!(paths.last().unwrap().file_name().unwrap().to_str().unwrap().starts_with("rid-20261129-"));
