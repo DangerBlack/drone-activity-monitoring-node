@@ -14,8 +14,11 @@ outbox is on the card), and the healthcheck kept reporting "alive".
 
 - `sentinel-core/src/storage.rs`: `StorageHealth`. Every write to the card
   (`Shared::check`) reports its outcome; 3 consecutive failures = *failing*.
-  A write/read-back probe of `state/probe.txt` every 60 s (from
-  `Pipeline::tick`) catches a dead card with no drones around.
+  Real writes are the check (drone passages, the `CLOCK` row of every NTP
+  sync, every 3 h). A write/read-back probe of `state/probe.txt` runs only
+  after 7 days without any successful write: a first version probed every
+  60 s, which was rejected as needless card wear (~1,440 extra
+  write+fsync+rename cycles a day).
 - When failing:
   - the service window sends a Telegram alert first, directly (not through
     the on-card outbox), once per outage;
@@ -48,8 +51,8 @@ outbox is on the card), and the healthcheck kept reporting "alive".
 ### To verify on hardware
 
 - First boot formats the `storage` partition (may take a few seconds).
-- Pull the card out while running: do writes fail fast (alert within a
-  minute) or hang? Put it back: recovery row + message? After 10 min:
+- Pull the card out while running: do writes fail fast or hang? With no
+  drone around the failure shows at the next `CLOCK` row (up to 3 h). Put it back: recovery row + message? After 10 min:
   restart, boot on `/flash`, boot alert; card back + power cycle: adoption.
 
 ### Not covered

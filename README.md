@@ -63,7 +63,7 @@ device creates:
 /state/boot.txt               boot counter
 /state/snooze.txt             snoozed drones
 /state/tg_offset.txt          Telegram getUpdates offset
-/state/probe.txt              write/read-back health probe (every 60 s)
+/state/probe.txt              write/read-back probe (only after a week with no writes)
 /logs/internal/               evidence recovered from the internal-flash fallback
 ```
 

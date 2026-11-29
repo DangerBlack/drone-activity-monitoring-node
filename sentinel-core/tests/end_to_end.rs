@@ -357,11 +357,11 @@ fn sd_failure_is_detected_alerted_and_recovered() {
     // Guasto lungo -> il firmware riavvia per reinizializzare la scheda.
     assert!(app::lock(&shared.storage).restart_due(10_000 + storage::RESTART_AFTER_MS + 1_000));
 
-    // --- la scheda torna: la prova periodica se ne accorge ---
+    // --- la scheda torna: la prossima scrittura vera (TRACK) se ne accorge ---
     for d in [layout.logs(), layout.outbox(), layout.state()] {
         fs::create_dir_all(d).unwrap();
     }
-    pipe.tick(200_000);
+    fly(&mut pipe, 199_000, 1);
     assert!(!app::lock(&shared.storage).is_failing());
     let logs = read_logs(&layout.logs());
     let row = logs.iter().find(|l| l.contains(",STORAGE,")).expect("guasto documentato nel log");

@@ -438,11 +438,13 @@ Su ESP-IDF la SD montata e' un path VFS: `sentinel-core` usa `std::fs`.
 - Snooze ricevuto senza NTP: vale solo per quel boot. Con orologio non
   valutabile si notifica (meglio un messaggio in piu').
 - Callback snooze accettati solo dalla `telegram_chat` configurata.
-- **SD guasta** (`storage.rs`): 3 scritture fallite di fila (o la prova
-  scrittura/rilettura ogni 60 s) -> avviso Telegram diretto, healthcheck
+- **SD guasta** (`storage.rs`): 3 scritture fallite di fila -> avviso Telegram diretto, healthcheck
   `<url>/fail`, notifiche da coda in RAM (max 32) con nota "NON salvato su
   SD"; al ripristino riga `STORAGE` con la finestra del guasto. Guasto per
   10 min -> riavvio (non con un drone presente, salvo +30 min).
+  Niente scritture di prova frequenti (usura SD): la verifica sono le
+  scritture vere (passaggi di droni, riga `CLOCK` a ogni NTP, ogni 3 h);
+  prova scrittura/rilettura solo dopo 7 giorni senza scritture.
 - **Riserva in flash interna** (partizione `storage`, ~9.9 MB, `/flash`):
   copia di config.txt e contatore boot; senza SD all'avvio si lavora li'
   (avviso + healthcheck `/fail` per tutto il boot); quando la SD torna le

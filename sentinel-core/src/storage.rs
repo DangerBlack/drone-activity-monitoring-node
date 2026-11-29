@@ -9,8 +9,10 @@
 //! from a small in-memory queue. When writes succeed again a `STORAGE` row
 //! records the outage window in the evidence log and the user is told.
 //!
-//! A periodic [`probe`] (write + read back) catches a dead card even when
-//! no drone is around to cause writes. If the card stays failing for
+//! Real writes are the check: every drone passage and the `CLOCK` row of
+//! each NTP sync (every 3 h by default). A [`probe`] (write + read back) is
+//! made only after [`PROBE_INTERVAL_MS`] without any successful write, so it
+//! adds almost no wear to the card. If the card stays failing for
 //! [`RESTART_AFTER_MS`] the firmware restarts, which re-initialises the card
 //! (often a loose jumper wire) or falls back to internal flash.
 
@@ -22,8 +24,8 @@ use crate::clock::human_duration;
 
 /// Consecutive write failures before the storage is declared failing.
 pub const FAIL_THRESHOLD: u32 = 3;
-/// Interval between write/read-back probes.
-pub const PROBE_INTERVAL_MS: u64 = 60_000;
+/// A probe is made only after this long without a successful write.
+pub const PROBE_INTERVAL_MS: u64 = 7 * 24 * 3_600_000;
 /// Failing this long -> the firmware restarts to re-initialise the card.
 pub const RESTART_AFTER_MS: u64 = 10 * 60_000;
 
@@ -60,7 +62,8 @@ pub struct StorageHealth {
     alerted: bool,
     boot_alert: Option<String>,
     recovered: Option<String>,
-    last_probe: Option<u64>,
+    /// Uptime (ms) of the last successful write or probe attempt.
+    last_write: Option<u64>,
     /// Running on the internal fallback (no SD): degraded for the whole boot.
     degraded: bool,
     /// Total failed writes since boot (diagnostics).
@@ -76,6 +79,7 @@ impl StorageHealth {
     /// ends an outage.
     pub fn ok(&mut self, now_ms: u64) -> Option<String> {
         self.consecutive = 0;
+        self.last_write = Some(now_ms);
         let start = self.first_error_ms.take()?;
         let was_failing = self.failing_since.take().is_some();
         let lost = std::mem::take(&mut self.lost_writes);
@@ -168,15 +172,16 @@ impl StorageHealth {
         }
     }
 
-    /// Is a probe due? (Also records that it is being run.)
+    /// Is a probe due (no successful write for [`PROBE_INTERVAL_MS`])?
+    /// Also records the attempt, so a failing probe is retried a week later
+    /// at most (real writes keep counting failures meanwhile).
     pub fn probe_due(&mut self, now_ms: u64) -> bool {
-        match self.last_probe {
-            Some(t) if now_ms.saturating_sub(t) < PROBE_INTERVAL_MS => false,
-            _ => {
-                self.last_probe = Some(now_ms);
-                true
-            }
+        let last = *self.last_write.get_or_insert(now_ms);
+        if now_ms.saturating_sub(last) < PROBE_INTERVAL_MS {
+            return false;
         }
+        self.last_write = Some(now_ms);
+        true
     }
 }
 
@@ -244,8 +249,12 @@ mod tests {
         probe(d.path(), 7).unwrap();
         assert!(probe(&d.path().join("gone"), 8).is_err());
         let mut h = StorageHealth::new();
-        assert!(h.probe_due(0));
+        assert!(!h.probe_due(0), "never right after boot");
         assert!(!h.probe_due(PROBE_INTERVAL_MS - 1));
         assert!(h.probe_due(PROBE_INTERVAL_MS));
+        // Real writes postpone the probe.
+        h.ok(PROBE_INTERVAL_MS + 1_000);
+        assert!(!h.probe_due(2 * PROBE_INTERVAL_MS));
+        assert!(h.probe_due(2 * PROBE_INTERVAL_MS + 1_000));
     }
 }
