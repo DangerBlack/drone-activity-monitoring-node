@@ -1,0 +1,26 @@
+[package]
+name = "sentinel-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Board-independent logic of the Drone Remote ID Sentinel: config, decode + trust, drone table, evidence log, outbox, snooze, Telegram."
+license = "MIT"
+publish = false
+
+# Questo crate NON dipende da esp-idf: compila e si testa con `cargo test`
+# sul laptop. Il firmware (../firmware) lo usa come dipendenza path.
+# I/O su file via std::fs: su ESP-IDF la SD montata e' un path VFS (/sd).
+
+[dependencies]
+# Decode ASTM F3411 / EN 4709-002 / DJI + trust engine.
+# - `std`: abilita `Tracker` (trust per-trasmettitore + controlli tra
+#   trasmettitori: stesso serial da due radio = IdentityClone). Su ESP-IDF
+#   abbiamo std, quindi non perdiamo nulla rispetto al no_std.
+# - `verify`: verifica firme DRIP (RFC 9575) -> verdetto Authenticated.
+remoteid = { version = "0.4.0", default-features = false, features = ["std", "verify"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+log = "0.4"
+
+[dev-dependencies]
+tempfile = "3"

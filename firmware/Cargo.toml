@@ -1,0 +1,33 @@
+[package]
+name = "sentinel-fw"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Firmware ESP32-S3 (std / ESP-IDF) del Drone Remote ID Sentinel"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "sentinel-fw"
+harness = false # niente test harness sul target: i test girano in ../sentinel-core
+
+[profile.release]
+opt-level = "s"
+debug = true # simboli per i backtrace di espflash (non finiscono in flash)
+
+[profile.dev]
+debug = true
+opt-level = "z" # BT + Wi-Fi + TLS a -O0 non stanno nella partizione app
+
+[dependencies]
+log = "0.4"
+esp-idf-svc = "0.54"
+sentinel-core = { path = "../sentinel-core" }
+
+[build-dependencies]
+embuild = "0.33"
+
+[package.metadata.esp-idf-sys]
+# Un'unica installazione ESP-IDF condivisa in ~/.espressif (non per-progetto).
+esp_idf_tools_install_dir = "global"
+esp_idf_sdkconfig_defaults = ["sdkconfig.defaults"]

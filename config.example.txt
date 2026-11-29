@@ -1,0 +1,35 @@
+# config.txt — copiare nella root della microSD come `config.txt`.
+# Formato key = value; '#' o ';' (a inizio riga o dopo uno spazio) = commento.
+# Ogni chiave mancante prende il default del firmware.
+
+# --- Rete ---
+wifi_ssid       = LaMiaRete
+wifi_password   = cambiami
+
+# --- Telegram ---
+telegram_token  = 123456:ABC-sostituisci
+telegram_chat   = 987654321
+
+# --- Monitoraggio (dead-man's switch healthchecks.io) ---
+# Impostare su healthchecks.io: period 3h, grace 30-45 min.
+healthcheck_url = https://hc-ping.com/xxxxxxxx
+
+# --- Tuning (secondi) ---
+ntp_interval_s         = 10800   # 3h
+# healthcheck_interval_s = 3600  # opz.: disaccoppia l'healthcheck da NTP
+disappear_timeout_s    = 120
+track_interval_s       = 3
+snooze_duration_s      = 10800   # 3h
+wifi_connect_timeout_s = 20
+
+# --- Radio ---
+# wifi_channel = 6               # canale di ascolto promiscuous (NAN usa il 6)
+
+# --- Log ---
+# log_max_bytes = 0              # cap per file giornaliero (0 = nessun cap)
+
+# --- Pin SD (opzionali; default nel firmware) ---
+# sd_cs = 10
+# sd_sck = 12
+# sd_mosi = 11
+# sd_miso = 13

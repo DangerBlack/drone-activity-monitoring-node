@@ -1,0 +1,75 @@
+# Drone Remote ID Sentinel
+
+An always-on ESP32-S3 device that passively listens for drone **Remote ID**
+broadcasts (ASTM F3411 / EN 4709-002, plus DJI DroneID over Wi-Fi). When a
+drone flies over the property it:
+
+1. writes an evidence record to the microSD card, including a **trust
+   verdict** (Authenticated / Plausible / Suspicious / Spoofed);
+2. sends a Telegram notification with the drone and pilot positions and a
+   **Snooze 3h** button;
+3. sends a second notification when the drone leaves.
+
+It is a **receive-only** device: it never jams, spoofs, or transmits on the
+drones' channels. The full design spec (in Italian) is in [`CLAUDE.md`](CLAUDE.md).
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `sentinel-core/` | All board-independent logic, tested on a laptop with `cargo test`. |
+| `firmware/` | ESP-IDF (`std`) binary for `xtensa-esp32s3-espidf`. Only the hardware parts are here. |
+| `config.example.txt` | Template for `config.txt` on the SD card (credentials + tuning). |
+| `docs/DEVLOG.md` | Development log: what was done, decisions, open questions. |
+
+The two crates are separate on purpose (not a workspace): they need
+different targets and toolchains.
+
+## Quick start
+
+### Logic tests (no hardware, stable Rust)
+
+```bash
+cd sentinel-core
+cargo test
+```
+
+The tests replay real captures: OpenDroneID samples (Wi-Fi Beacon, NAN,
+BT5 Long Range), frames from `Mattbusel/remoteid-esp32`, and recordings of
+public Remote ID spoofers, which must all come out `SPOOFED`.
+
+### Firmware (needs the Espressif toolchain)
+
+```bash
+cargo install espup ldproxy espflash
+espup install --targets esp32s3
+source ~/export-esp.sh
+
+cd firmware
+cargo build            # first build downloads and compiles ESP-IDF
+cargo run              # build + flash + serial monitor
+```
+
+### SD card
+
+Copy `config.example.txt` to the root of the card as `config.txt` and fill
+in Wi-Fi, Telegram token/chat id and (optionally) a healthchecks.io URL. The
+device creates:
+
+```
+/logs/rid-YYYYMMDD.csv        evidence log (one row per event, append-only)
+/logs/rid-unsynced-bN.csv     rows written before the first NTP sync of boot N
+/outbox/pending.ndjson        notifications not yet delivered
+/state/boot.txt               boot counter
+/state/snooze.txt             snoozed drones
+/state/tg_offset.txt          Telegram getUpdates offset
+```
+
+## Credits
+
+- [`remoteid`](https://crates.io/crates/remoteid) (MIT, Matt Busel): decoding
+  and trust engine.
+- [`Mattbusel/remoteid-esp32`](https://github.com/Mattbusel/remoteid-esp32)
+  (MIT): `detector.rs` was the model for `decode.rs`; `captures.rs` provided
+  the baked-in test frames (`sentinel-core/src/fixtures.rs`).
+- OpenDroneID sample captures (Apache-2.0), see `sentinel-core/tests/data/`.

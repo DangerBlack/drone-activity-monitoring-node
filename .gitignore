@@ -1,0 +1,5 @@
+target/
+# Copie locali della config con segreti reali: mai nel repo.
+config.txt
+**/config.txt
+.embuild/
