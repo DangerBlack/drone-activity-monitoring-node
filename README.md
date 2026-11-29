@@ -13,6 +13,11 @@ drone flies over the property it:
 It is a **receive-only** device: it never jams, spoofs, or transmits on the
 drones' channels. The full design spec (in Italian) is in [`CLAUDE.md`](CLAUDE.md).
 
+## Building one
+
+Parts list, wiring diagram, SD card preparation, first power-up and
+placement: [`docs/HARDWARE.md`](docs/HARDWARE.md).
+
 ## Repository layout
 
 | Path | What it is |
