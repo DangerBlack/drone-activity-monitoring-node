@@ -10,6 +10,7 @@ use std::path::Path;
 use common::{captures, BLE_ADDR};
 use sentinel_core::app::{self, Layout, NetService, Pipeline, Platform};
 use sentinel_core::config;
+use sentinel_core::storage;
 use sentinel_core::decode::RawFrame;
 use sentinel_core::drone_table::EventKind;
 use sentinel_core::telegram::{Http, HttpResponse, Telegram};
@@ -26,6 +27,8 @@ struct Mock {
     wifi_ok: bool,
     connects: usize,
     health_pings: usize,
+    /// URL dei ping healthcheck, in ordine.
+    health_urls: Vec<String>,
     next_msg_id: i64,
     /// Rispondi 429 alla prossima send.
     rate_limit_once: bool,
@@ -40,6 +43,7 @@ impl Mock {
             wifi_ok: true,
             connects: 0,
             health_pings: 0,
+            health_urls: vec![],
             next_msg_id: 100,
             rate_limit_once: false,
         }
@@ -77,8 +81,9 @@ impl Http for Mock {
         }
     }
     fn get(&mut self, url: &str) -> Result<HttpResponse, String> {
-        assert_eq!(url, "https://hc-ping.com/abc");
+        assert!(url == "https://hc-ping.com/abc" || url == "https://hc-ping.com/abc/fail", "{url}");
         self.health_pings += 1;
+        self.health_urls.push(url.to_string());
         Ok(HttpResponse { status: 200, body: "OK".into() })
     }
 }
@@ -304,4 +309,132 @@ fn offline_mode_logs_but_never_connects_and_wifi_failure_backs_off() {
     assert!(!rep.connected);
     assert!(!net.due(5_000 + 29_000));
     assert!(net.due(5_000 + 30_000));
+}
+
+/// La SD smette di funzionare a meta' di un sorvolo e poi torna.
+#[test]
+fn sd_failure_is_detected_alerted_and_recovered() {
+    let sd = tempfile::tempdir().unwrap();
+    fs::write(sd.path().join("config.txt"), CFG).unwrap();
+    let layout = Layout::new(sd.path());
+    let (cfg, _) = config::load(&layout.config());
+    let (shared, _) = app::boot(&layout, &cfg, 0).unwrap();
+    let mut pipe = Pipeline::new(&cfg, shared.clone());
+    let mut net = NetService::new(&cfg, &layout, shared.clone());
+    let mut p = Mock::new();
+    p.now = 1_000;
+    net.run_window(&mut p);
+    assert_eq!(p.health_urls, ["https://hc-ping.com/abc"]);
+
+    // --- la scheda "sparisce": nessuna cartella e' piu' scrivibile ---
+    for d in [layout.logs(), layout.outbox(), layout.state()] {
+        fs::remove_dir_all(d).unwrap();
+    }
+    let kinds = fly(&mut pipe, 10_000, 10);
+    assert_eq!(kinds[0], EventKind::Appear, "la cattura continua");
+    assert!(app::lock(&shared.storage).is_failing());
+    assert_eq!(app::lock(&shared.fallback).len(), 1, "APPEAR tenuto in memoria");
+    assert!(app::lock(&shared.outbox).is_empty());
+
+    // --- finestra: avviso diretto, /fail, notifica da memoria ---
+    p.now = 21_000;
+    p.calls.clear();
+    assert!(net.due(p.now));
+    let rep = net.run_window(&mut p);
+    assert_eq!((rep.alerts, rep.sent), (1, 1), "{rep:?}");
+    assert_eq!(p.health_urls.last().unwrap(), "https://hc-ping.com/abc/fail", "segnalato subito, fuori intervallo");
+    let sends = p.sends();
+    let first = sends[0].1["text"].as_str().unwrap();
+    assert!(first.contains("Scheda SD in errore"), "avviso per primo: {first}");
+    let appear = sends[1].1["text"].as_str().unwrap();
+    assert!(appear.contains("1596F3507452") && appear.contains("NON salvato su SD"), "{appear}");
+    assert_eq!(sends.len(), 4, "avviso + testo + 2 posizioni");
+    assert!(app::lock(&shared.fallback).is_empty());
+    p.calls.clear();
+    net.run_window(&mut p);
+    assert!(p.sends().is_empty(), "un solo avviso per guasto");
+
+    // Guasto lungo -> il firmware riavvia per reinizializzare la scheda.
+    assert!(app::lock(&shared.storage).restart_due(10_000 + storage::RESTART_AFTER_MS + 1_000));
+
+    // --- la scheda torna: la prova periodica se ne accorge ---
+    for d in [layout.logs(), layout.outbox(), layout.state()] {
+        fs::create_dir_all(d).unwrap();
+    }
+    pipe.tick(200_000);
+    assert!(!app::lock(&shared.storage).is_failing());
+    let logs = read_logs(&layout.logs());
+    let row = logs.iter().find(|l| l.contains(",STORAGE,")).expect("guasto documentato nel log");
+    assert!(row.contains("storage recovered") && row.contains("lost_writes="), "{row}");
+
+    p.now = 200_500;
+    p.calls.clear();
+    assert!(net.due(p.now), "avviso di ripristino + healthcheck di nuovo ok");
+    let rep = net.run_window(&mut p);
+    assert_eq!(rep.alerts, 1);
+    assert!(p.sends()[0].1["text"].as_str().unwrap().contains("di nuovo scrivibile"));
+    assert_eq!(p.health_urls.last().unwrap(), "https://hc-ping.com/abc");
+}
+
+/// Avvio senza SD sulla memoria interna, poi la SD torna: le prove e le
+/// notifiche pendenti vengono riportate sulla SD.
+#[test]
+fn internal_fallback_is_adopted_when_the_card_returns() {
+    let sd = tempfile::tempdir().unwrap();
+    let flash = tempfile::tempdir().unwrap();
+    fs::write(sd.path().join("config.txt"), CFG).unwrap();
+    let primary = Layout::new(sd.path());
+    let fallback = Layout::new(flash.path());
+
+    let (cfg, _) = config::load(&primary.config());
+    let (shared, _) = app::boot(&primary, &cfg, 0).unwrap();
+    app::mirror_to_fallback(&primary, &fallback).unwrap();
+    drop(shared);
+    assert_eq!(fs::read_to_string(fallback.config()).unwrap(), CFG);
+
+    // --- riavvio senza SD: config e boot id dalla memoria interna ---
+    let (cfg2, _) = config::load(&fallback.config());
+    assert!(cfg2.has_telegram());
+    let (shared, notes) = app::boot(&fallback, &cfg2, 0).unwrap();
+    assert!(notes[0].contains("boot #2"));
+    app::lock(&shared.storage).set_degraded("SD assente");
+    let net = NetService::new(&cfg2, &fallback, shared.clone());
+    let mut pipe = Pipeline::new(&cfg2, shared.clone());
+    fly(&mut pipe, 1_000, 5);
+    assert_eq!(app::lock(&shared.outbox).len(), 1, "prove e coda sulla memoria interna");
+    let mut p = Mock::new();
+    p.now = 2_000;
+    let mut net = net;
+    p.wifi_ok = false; // rete giu': la notifica resta in coda
+    net.run_window(&mut p);
+    // Rete di nuovo su: avviso inviato, ma senza SD l'healthcheck resta /fail.
+    p.wifi_ok = true;
+    p.now = 200_000;
+    let rep = net.run_window(&mut p);
+    assert_eq!(rep.alerts, 1);
+    assert!(p.sends()[0].1["text"].as_str().unwrap().contains("SD assente"));
+    assert!(p.health_urls.iter().all(|u| u.ends_with("/fail")), "{:?}", p.health_urls);
+    assert_eq!(app::lock(&shared.outbox).len(), 0, "inviata dalla memoria interna");
+    pipe.tick(200_000); // DEPART: accodato sulla memoria interna
+    drop((pipe, net, shared));
+
+    // --- la SD torna ---
+    let got = app::adopt_fallback(&fallback, &primary).unwrap();
+    assert_eq!(got.notifications, 1);
+    assert!(got.log_files >= 1);
+    assert_eq!(fs::read_dir(fallback.logs()).unwrap().count(), 0);
+    assert!(!fallback.outbox().exists());
+    let adopted = read_logs(&primary.logs().join(app::ADOPTED_LOGS));
+    assert!(adopted.iter().any(|l| l.contains(",APPEAR,1596F3507452,")));
+    let (shared, notes) = app::boot(&primary, &cfg, 0).unwrap();
+    assert!(notes[0].contains("boot #3"), "event_id unici: {notes:?}");
+    assert_eq!(app::lock(&shared.outbox).len(), 1, "notifica riaccodata sulla SD");
+
+    // Una seconda adozione non sovrascrive i file gia' adottati.
+    fs::create_dir_all(fallback.logs()).unwrap();
+    let before = fs::read_dir(primary.logs().join(app::ADOPTED_LOGS)).unwrap().count();
+    let name = fs::read_dir(primary.logs().join(app::ADOPTED_LOGS)).unwrap().next().unwrap().unwrap().file_name();
+    fs::write(fallback.logs().join(&name), "x\n").unwrap();
+    app::adopt_fallback(&fallback, &primary).unwrap();
+    assert_eq!(fs::read_dir(primary.logs().join(app::ADOPTED_LOGS)).unwrap().count(), before + 1);
 }

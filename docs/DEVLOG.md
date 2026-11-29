@@ -3,6 +3,64 @@
 Newest entries first. Each entry: what was done, decisions taken, what is
 still open. The design spec is `CLAUDE.md` (Italian).
 
+## 2026-11-29 — Storage failure detection and internal-flash fallback (M12, part)
+
+Answering "if the card gets damaged, does the system notice?": before this,
+only at boot (restart loop, serial only). At runtime every failed write was
+just a serial line, the notification for that event was lost too (the
+outbox is on the card), and the healthcheck kept reporting "alive".
+
+### Done
+
+- `sentinel-core/src/storage.rs`: `StorageHealth`. Every write to the card
+  (`Shared::check`) reports its outcome; 3 consecutive failures = *failing*.
+  A write/read-back probe of `state/probe.txt` every 60 s (from
+  `Pipeline::tick`) catches a dead card with no drones around.
+- When failing:
+  - the service window sends a Telegram alert first, directly (not through
+    the on-card outbox), once per outage;
+  - the healthcheck pings `<url>/fail` immediately (healthchecks.io marks
+    the check down even if Telegram is broken);
+  - notifications that could not be queued on the card go to an in-memory
+    queue (`Shared::fallback`, max 32, not persistent) and are sent with a
+    note saying the event was NOT saved on the card.
+- Recovery: a `STORAGE` row records the outage window (uptime ms), the
+  number of lost writes and the last error; the user gets a "card is back"
+  message; the healthcheck returns to the normal URL.
+- Failing for 10 min -> the firmware restarts to re-initialise the card
+  (often a loose jumper wire). Not while a drone is tracked, unless the
+  outage lasts 30 more minutes.
+- Internal-flash fallback: new `storage` FAT partition (0x610000, ~9.9 MB,
+  wear-levelled, `firmware/src/flash.rs`, mounted at `/flash` after the
+  SD card, which claims FAT drive 0).
+  - With the card: `app::mirror_to_fallback` copies `config.txt` and the
+    boot counter there.
+  - Without the card: the device runs on `/flash` with that config, sends
+    a boot alert and keeps the healthcheck on `/fail` for the whole boot
+    (`StorageHealth::set_degraded`).
+  - Card back: `app::adopt_fallback` (before `app::boot`) moves the logs
+    to `logs/internal/` (never overwriting), re-queues pending
+    notifications, aligns the boot counter so event ids stay unique, and
+    the user is told.
+- Tests: storage unit tests plus two end-to-end tests (card vanishes
+  mid-flight and comes back; boot on the fallback then adoption). 48 tests.
+
+### To verify on hardware
+
+- First boot formats the `storage` partition (may take a few seconds).
+- Pull the card out while running: do writes fail fast (alert within a
+  minute) or hang? Put it back: recovery row + message? After 10 min:
+  restart, boot on `/flash`, boot alert; card back + power cycle: adoption.
+
+### Not covered
+
+- Silent corruption (card says OK, stores garbage): no per-row checksum yet.
+- SD writes that hang instead of failing would stall the pipeline thread;
+  only the task watchdog would notice. To check on hardware by pulling the
+  card out while running.
+- The snooze table written during a fallback boot is not adopted (snoozes
+  last 3 h anyway).
+
 ## 2026-11-29 — Firmware hardware layer written (compiles, untested on hardware)
 
 Everything below compiles for `xtensa-esp32s3-espidf` but has **never run

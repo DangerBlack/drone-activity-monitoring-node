@@ -22,6 +22,7 @@ pub mod fsutil;
 pub mod notify;
 pub mod outbox;
 pub mod snooze;
+pub mod storage;
 pub mod telegram;
 
 pub use remoteid;

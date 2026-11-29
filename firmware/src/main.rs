@@ -2,9 +2,11 @@
 //!
 //! Boot sequence (CLAUDE.md §6):
 //! 1. self-test: decode + trust on baked-in real frames;
-//! 2. mount the SD card (missing card -> restart in 60 s: without it there
-//!    is neither configuration nor evidence);
-//! 3. LOAD_CONFIG (`/sd/config.txt`) and LOAD_STATE (outbox, snooze, boot id);
+//! 2. mount the SD card, then the internal-flash fallback (`/flash`). No
+//!    card -> run on the fallback (config copied there at the last boot
+//!    with the card), alert the user, keep the healthcheck on `/fail`.
+//!    Card back -> evidence and pending notifications are moved to it;
+//! 3. LOAD_CONFIG and LOAD_STATE (outbox, snooze, boot id);
 //! 4. start capture: Wi-Fi promiscuous + BLE extended scan;
 //! 5. pipeline thread (LISTENING): frames -> decode -> table -> log -> outbox;
 //! 6. main thread: WIFI_SERVICE windows when due (the first one is the
@@ -25,6 +27,7 @@ use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use sentinel_core::app::{self, Layout, NetService, Pipeline, Platform};
 use sentinel_core::config::{self, Config};
 
+mod flash;
 mod platform;
 mod rid_capture;
 mod sd;
@@ -46,18 +49,44 @@ fn main() {
     let sysloop = EspSystemEventLoop::take().expect("system event loop");
     let nvs = EspDefaultNvsPartition::take().ok();
 
-    // --- SD ---------------------------------------------------------------
-    let _sd = match sd::mount(sd::SdPins {
+    // --- storage: SD, internal fallback ----------------------------------
+    // SD first: its driver claims FAT drive 0.
+    let sd = sd::mount(sd::SdPins {
         spi: p.spi2,
         sck: p.pins.gpio12,
         mosi: p.pins.gpio11,
         miso: p.pins.gpio13,
         cs: p.pins.gpio10,
-    }) {
-        Ok(m) => m,
-        Err(e) => restart_later(&format!("SD mount failed ({e}): check card and wiring")),
+    });
+    let flash_ok = match flash::mount() {
+        Ok(()) => true,
+        Err(e) => {
+            log::error!("internal flash FAT mount failed: {e} (no fallback storage)");
+            false
+        }
     };
-    let layout = Layout::new(std::path::Path::new(sd::MOUNT_POINT));
+    let sd_layout = Layout::new(std::path::Path::new(sd::MOUNT_POINT));
+    let fb_layout = Layout::new(std::path::Path::new(flash::MOUNT_POINT));
+    let (_sd_mount, layout, sd_error) = match sd {
+        Ok(m) => (Some(m), sd_layout, None),
+        Err(e) if flash_ok => {
+            log::error!("SD mount failed ({e}): running on internal flash");
+            (None, fb_layout.clone(), Some(e.to_string()))
+        }
+        Err(e) => restart_later(&format!("SD mount failed ({e}) and no internal fallback: check card and wiring")),
+    };
+    let on_sd = sd_error.is_none();
+    let mut adopted = None;
+    if on_sd && flash_ok {
+        match app::adopt_fallback(&fb_layout, &layout) {
+            Ok(a) if a.log_files > 0 || a.notifications > 0 => {
+                log::warn!("moved from internal flash to SD: {a:?}");
+                adopted = Some(a);
+            }
+            Ok(_) => {}
+            Err(e) => log::error!("cannot move internal-flash evidence to SD: {e} (left in place)"),
+        }
+    }
 
     // --- LOAD_CONFIG ------------------------------------------------------
     let (cfg, warnings) = config::load(&layout.config());
@@ -73,6 +102,34 @@ fn main() {
     };
     for n in &notes {
         log::info!("{n}");
+    }
+    if on_sd && flash_ok {
+        if let Err(e) = app::mirror_to_fallback(&layout, &fb_layout) {
+            log::error!("cannot copy config to internal flash: {e}");
+        }
+    }
+    let now = shared.now(ms(boot));
+    if let Some(a) = adopted {
+        shared.log_system(
+            now,
+            "STORAGE",
+            &format!("adopted from internal flash: log_files={} notifications={}", a.log_files, a.notifications),
+        );
+        app::lock(&shared.storage).set_boot_alert(format!(
+            "✅ Scheda SD di nuovo disponibile.\nRecuperati dalla memoria interna {} file di prove (in logs/{}/) \
+             e {} notifiche in sospeso.",
+            a.log_files,
+            app::ADOPTED_LOGS,
+            a.notifications
+        ));
+    }
+    if let Some(err) = &sd_error {
+        shared.log_system(now, "STORAGE", &format!("boot without SD ({err}): evidence on internal flash"));
+        app::lock(&shared.storage).set_degraded(format!(
+            "⚠️ Scheda SD non leggibile all'avvio ({err}).\nLe prove vengono salvate nella memoria interna \
+             (circa 9 MB) e verranno copiate sulla SD quando torna.\nControlla scheda e cavetti, poi spegni e \
+             riaccendi il dispositivo."
+        ));
     }
 
     // --- capture ----------------------------------------------------------
@@ -112,8 +169,20 @@ fn main() {
                 rep.errors
             );
         }
+        if on_sd && storage_restart_due(&shared, plat.mono_ms()) {
+            restart_now("SD failing for too long: restarting to re-initialise the card");
+        }
         std::thread::sleep(Duration::from_secs(1));
     }
+}
+
+/// The card has been failing for `RESTART_AFTER_MS`: restart (re-initialises
+/// the card, or boots on the internal fallback). Not while a drone is being
+/// tracked, unless the outage keeps going for 30 more minutes.
+fn storage_restart_due(shared: &app::Shared, now: u64) -> bool {
+    let st = app::lock(&shared.storage);
+    st.restart_due(now)
+        && (shared.drones_present.load(Ordering::Relaxed) == 0 || st.restart_due(now.saturating_sub(30 * 60_000)))
 }
 
 fn spawn_pipeline(
@@ -161,15 +230,27 @@ fn heartbeat(pipe: &Pipeline, shared: &app::Shared, now: u64) {
     let free = unsafe { esp_idf_svc::sys::esp_get_free_heap_size() };
     log::info!(
         "alive {}s: drones={} tx={} frames ble={ble} wifi={wifi} dropped={dropped} ok={} ignored={} \
-         ble_scans={scans} outbox={} heap_free={free} synced={}",
+         ble_scans={scans} outbox={} mem_queue={} storage={} storage_errors={} heap_free={free} synced={}",
         now / 1000,
         shared.drones_present.load(Ordering::Relaxed),
         d.transmitters(),
         d.frames_ok,
         d.frames_ignored,
         app::lock(&shared.outbox).len(),
+        app::lock(&shared.fallback).len(),
+        storage_state(shared),
+        app::lock(&shared.storage).total_errors,
         app::lock(&shared.clock).is_synced(),
     );
+}
+
+fn storage_state(shared: &app::Shared) -> &'static str {
+    let st = app::lock(&shared.storage);
+    match (st.is_failing(), st.is_degraded()) {
+        (true, _) => "FAILING",
+        (false, true) => "internal-flash",
+        _ => "ok",
+    }
 }
 
 fn ms(boot: Instant) -> u64 {
@@ -180,6 +261,11 @@ fn ms(boot: Instant) -> u64 {
 fn restart_later(why: &str) -> ! {
     log::error!("FATAL: {why}. Restarting in 60 s.");
     std::thread::sleep(Duration::from_secs(60));
+    restart_now(why)
+}
+
+fn restart_now(why: &str) -> ! {
+    log::error!("restart: {why}");
     // SAFETY: plain FFI call, does not return.
     unsafe { esp_idf_svc::sys::esp_restart() };
     #[allow(unreachable_code)]

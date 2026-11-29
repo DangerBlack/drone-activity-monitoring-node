@@ -396,6 +396,7 @@ Due crate **separati** (non workspace: target e toolchain diversi).
 |   |   |-- telegram.rs         # Bot API sopra trait `Http`
 |   |   |-- notify.rs           # Record -> messaggi (testo + 2 location + bottone)
 |   |   |-- app.rs              # boot/Pipeline (LISTENING)/NetService (WIFI_SERVICE), trait `Platform`
+|   |   |-- storage.rs          # salute SD: errori, prova periodica, avvisi
 |   |   |-- capture.rs          # pre-filtri Wi-Fi/BLE + riassemblaggio frammenti BLE5
 |   |   |-- fsutil.rs           # replace "atomico" su FAT, recovery .tmp
 |   |   `-- fixtures.rs         # frame reali (da captures.rs §12b) per test + autotest
@@ -407,6 +408,7 @@ Due crate **separati** (non workspace: target e toolchain diversi).
         |-- main.rs             # bring-up + (poi) thread Pipeline / NetService
         |-- selftest.rs         # decode+trust su fixture al boot
         |-- sd.rs               # mount SPI SD su /sd (pin fissi: config.txt sta sulla SD)
+        |-- flash.rs            # FAT di riserva su flash interna (/flash)
         |-- rid_capture.rs      # NimBLE ext scan + Wi-Fi promiscuous -> RawFrame (canale)
         `-- platform.rs         # impl Platform: Wi-Fi on-demand, SNTP, EspHttpConnection
 ```
@@ -436,6 +438,15 @@ Su ESP-IDF la SD montata e' un path VFS: `sentinel-core` usa `std::fs`.
 - Snooze ricevuto senza NTP: vale solo per quel boot. Con orologio non
   valutabile si notifica (meglio un messaggio in piu').
 - Callback snooze accettati solo dalla `telegram_chat` configurata.
+- **SD guasta** (`storage.rs`): 3 scritture fallite di fila (o la prova
+  scrittura/rilettura ogni 60 s) -> avviso Telegram diretto, healthcheck
+  `<url>/fail`, notifiche da coda in RAM (max 32) con nota "NON salvato su
+  SD"; al ripristino riga `STORAGE` con la finestra del guasto. Guasto per
+  10 min -> riavvio (non con un drone presente, salvo +30 min).
+- **Riserva in flash interna** (partizione `storage`, ~9.9 MB, `/flash`):
+  copia di config.txt e contatore boot; senza SD all'avvio si lavora li'
+  (avviso + healthcheck `/fail` per tutto il boot); quando la SD torna le
+  prove vanno in `logs/internal/` e le notifiche pendenti si riaccodano.
 
 ## 14. Fasi di sviluppo (milestone)
 
@@ -498,14 +509,16 @@ vale sempre una consulenza.
 - **sentinel-core**: config (M2 logica), decode+trust (M3), tabella (M5),
   evidence log (M6), clock (M7 logica), outbox + NetService (M8 logica),
   Telegram (M9), snooze (M10), healthcheck (M11 logica) -> fatti e testati
-  su laptop (`cd sentinel-core && cargo test`): 43 test, inclusi pcap reali
+  su laptop (`cd sentinel-core && cargo test`): 48 test, inclusi pcap reali
   OpenDroneID (Wi-Fi beacon, NAN, BT5 Long Range) e spoofer noti (tutti
   `SPOOFED` con firma dello strumento).
 - **firmware**: scritti e compilati sd.rs (M2), rid_capture.rs (M4: NimBLE
   ext scan 1M + coded PHY, Wi-Fi promiscuous), platform.rs (M7/M8: Wi-Fi
   on-demand, SNTP, HTTPS), main.rs (thread pipeline + loop servizio).
   MAI eseguiti su hardware. Prima `. ~/export-esp.sh`. Partizioni in
-  `firmware/partitions.csv` (app 6 MB, immagine ~2 MB). ATTENZIONE: niente
+  `firmware/partitions.csv` (app 6 MB, immagine ~2 MB; `storage` FAT
+  ~9.9 MB di riserva). Rilevamento SD guasta + riserva in flash: fatti
+  (parte di M12). ATTENZIONE: niente
   deserializzazione serde di `f32` sul target (crash LLVM Xtensa). Checklist
   del primo flash in docs/DEVLOG.md.
 - Board non ancora arrivata: nessuna prova su hardware.

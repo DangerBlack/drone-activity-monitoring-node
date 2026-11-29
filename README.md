@@ -63,7 +63,20 @@ device creates:
 /state/boot.txt               boot counter
 /state/snooze.txt             snoozed drones
 /state/tg_offset.txt          Telegram getUpdates offset
+/state/probe.txt              write/read-back health probe (every 60 s)
+/logs/internal/               evidence recovered from the internal-flash fallback
 ```
+
+Use a **FAT32** card of 4–32 GB (64 GB+ cards ship as exFAT, which is not
+supported); a "high endurance" card is recommended since the device writes
+continuously. A row is ~350 bytes, so a few MB a year is typical.
+
+If the card fails while running, the device alerts on Telegram, pings the
+healthcheck `/fail` URL, keeps sending drone notifications from memory and
+restarts after 10 minutes. If the card cannot be mounted at boot, evidence
+goes to a ~9.9 MB FAT partition in the internal flash (using the copy of
+`config.txt` kept there) and is moved to `logs/internal/` on the card once
+it is back.
 
 ## Credits
 
