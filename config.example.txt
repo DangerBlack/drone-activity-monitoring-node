@@ -1,34 +1,35 @@
-# config.txt — copiare nella root della microSD come `config.txt`.
-# Formato key = value; '#' o ';' (a inizio riga o dopo uno spazio) = commento.
-# Ogni chiave mancante prende il default del firmware.
+# config.txt — copy to the root of the microSD card as `config.txt`.
+# Format: key = value. '#' or ';' (at the start of a line or after a space)
+# starts a comment. Every missing key takes the firmware default.
+# The device keeps a copy in its internal flash, used if the card fails.
 
-# --- Rete ---
-wifi_ssid       = LaMiaRete
-wifi_password   = cambiami
+# --- Network ---
+wifi_ssid       = MyNetwork
+wifi_password   = change-me
 
 # --- Telegram ---
-telegram_token  = 123456:ABC-sostituisci
+telegram_token  = 123456:ABC-replace-me
 telegram_chat   = 987654321
 
-# --- Monitoraggio (dead-man's switch healthchecks.io) ---
-# Impostare su healthchecks.io: period 3h, grace 30-45 min.
+# --- Monitoring (healthchecks.io dead-man's switch) ---
+# On healthchecks.io set: period 3h, grace 30-45 min.
 healthcheck_url = https://hc-ping.com/xxxxxxxx
 
-# --- Tuning (secondi) ---
-ntp_interval_s         = 10800   # 3h
-# healthcheck_interval_s = 3600  # opz.: disaccoppia l'healthcheck da NTP
-disappear_timeout_s    = 120
-track_interval_s       = 3
-snooze_duration_s      = 10800   # 3h
-wifi_connect_timeout_s = 20
+# --- Tuning (seconds) ---
+ntp_interval_s         = 10800   # 3h (60 s .. 7 days)
+# healthcheck_interval_s = 3600  # optional: decouples the healthcheck from NTP
+disappear_timeout_s    = 120     # silence before DEPART (5 s .. 1 h)
+track_interval_s       = 3       # TRACK row throttle (1 s .. 1 h)
+snooze_duration_s      = 10800   # 3h (60 s .. 7 days)
+wifi_connect_timeout_s = 20      # 3 .. 120 s
 
 # --- Radio ---
-# wifi_channel = 6               # canale di ascolto promiscuous (NAN usa il 6)
+# wifi_channel = 6               # promiscuous listening channel, 1..13 (NAN uses 6)
 
 # --- Log ---
-# log_max_bytes = 0              # cap per file giornaliero (0 = nessun cap)
+# log_max_bytes = 0              # size cap per daily file (0 = no cap)
 
-# --- Pin SD ---
-# NON configurabili da qui: questo file sta sulla SD, quindi i pin per
-# leggerla sono fissati nel firmware (CS=10, SCK=12, MOSI=11, MISO=13,
-# vedi firmware/src/sd.rs). Le chiavi sd_* vengono accettate ma ignorate.
+# --- SD pins ---
+# NOT configurable here: this file lives on the card, so the pins used to
+# read it are fixed in the firmware (CS=10, SCK=12, MOSI=11, MISO=13, see
+# firmware/src/sd.rs). sd_* keys are accepted but ignored.

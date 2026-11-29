@@ -292,7 +292,8 @@ mod tests {
     #[test]
     fn example_file_parses_cleanly() {
         let (c, w) = parse(EXAMPLE);
-        assert_eq!(c.wifi_ssid.as_deref(), Some("LaMiaRete"));
+        assert_eq!(c.wifi_ssid.as_deref(), Some("MyNetwork"));
+        assert_eq!(c.wifi_password.as_deref(), Some("change-me"));
         assert_eq!(c.telegram_chat.as_deref(), Some("987654321"));
         assert_eq!(c.ntp_interval_s, 10_800);
         assert_eq!(c.disappear_timeout_s, 120);
