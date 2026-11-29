@@ -14,8 +14,10 @@ drone flies over the property it:
 
 1. writes an evidence record to the microSD card, including a **trust
    verdict** (Authenticated / Plausible / Suspicious / Spoofed);
-2. sends a Telegram notification with the drone and pilot positions and a
-   **Snooze 3h** button;
+2. notifies on **Telegram** (drone and pilot positions, **Snooze 3h**
+   button) and/or a **webhook** (JSON POST for n8n, Home Assistant, Slack,
+   Discord, ..., see [`docs/WEBHOOK.md`](docs/WEBHOOK.md)): two independent
+   channels, at least one required;
 3. sends a second notification when the drone leaves.
 
 It is a **receive-only** device: it never jams, spoofs, or transmits on the

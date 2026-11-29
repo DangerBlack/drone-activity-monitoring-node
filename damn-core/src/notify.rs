@@ -66,7 +66,15 @@ fn pilot_label(kind: Option<&str>) -> &'static str {
     }
 }
 
-pub fn appear_text(p: &Payload, event_id: &str) -> String {
+/// Link a una mappa per una posizione.
+pub fn map_link(lat: f64, lon: f64) -> String {
+    format!("https://www.openstreetmap.org/?mlat={lat:.6}&mlon={lon:.6}#map=17/{lat:.6}/{lon:.6}")
+}
+
+/// Testo d'ingresso. `inline_positions`: posizioni come coordinate + link
+/// nel testo (webhook) invece di "Next: ..." seguiti da sendLocation
+/// (Telegram).
+pub fn appear_text(p: &Payload, event_id: &str, inline_positions: bool) -> String {
     let mut t = String::from("🚁 DRONE DETECTED\n");
     t.push_str(&serial_line(p));
     t.push('\n');
@@ -85,11 +93,22 @@ pub fn appear_text(p: &Payload, event_id: &str) -> String {
         t.push_str(&format!("Operator: {o}\n"));
     }
     match (p.drone_lat, p.drone_lon) {
+        (Some(la), Some(lo)) if inline_positions => {
+            t.push_str(&format!("Drone position: {la:.6}, {lo:.6} {}\n", map_link(la, lo)))
+        }
         (Some(_), Some(_)) => t.push_str("Next: drone position\n"),
         _ => t.push_str("Drone position: not transmitted\n"),
     }
+    let pilot = pilot_label(p.pilot_kind.as_deref());
     match (p.pilot_lat, p.pilot_lon) {
-        (Some(_), Some(_)) => t.push_str(&format!("Next: {}\n", pilot_label(p.pilot_kind.as_deref()))),
+        (Some(la), Some(lo)) if inline_positions => {
+            let mut label = pilot.to_string();
+            if let Some(c) = label.get_mut(0..1) {
+                c.make_ascii_uppercase();
+            }
+            t.push_str(&format!("{label}: {la:.6}, {lo:.6} {}\n", map_link(la, lo)))
+        }
+        (Some(_), Some(_)) => t.push_str(&format!("Next: {pilot}\n")),
         _ => t.push_str("Pilot/take-off position: not transmitted\n"),
     }
     t.push_str(&format!("Event ID: {event_id}"));
@@ -111,13 +130,21 @@ pub fn depart_text(p: &Payload, event_id: &str) -> String {
     t
 }
 
-/// Sequenza completa dei messaggi di un record.
+/// Testo unico di un record, posizioni comprese (webhook).
+pub fn plain_text(r: &Record) -> String {
+    match r.kind {
+        NotifyKind::Appear => appear_text(&r.payload, &r.event_id, true),
+        NotifyKind::Depart => depart_text(&r.payload, &r.event_id),
+    }
+}
+
+/// Sequenza completa dei messaggi di un record (Telegram).
 pub fn render(r: &Record) -> Vec<Message> {
     let p = &r.payload;
     match r.kind {
         NotifyKind::Depart => vec![Message { part: Part::Text(depart_text(p, &r.event_id)), snooze_button: false }],
         NotifyKind::Appear => {
-            let mut parts = vec![Part::Text(appear_text(p, &r.event_id))];
+            let mut parts = vec![Part::Text(appear_text(p, &r.event_id, false))];
             if let (Some(la), Some(lo)) = (p.drone_lat, p.drone_lon) {
                 parts.push(Part::Location(la, lo));
             }

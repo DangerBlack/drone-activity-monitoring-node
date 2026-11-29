@@ -19,6 +19,7 @@
 use std::io;
 
 use crate::clock::human_duration;
+use crate::outbox::Channel;
 
 /// Consecutive write failures before the storage is declared failing.
 pub const FAIL_THRESHOLD: u32 = 3;
@@ -42,6 +43,14 @@ impl Alert {
             Alert::Boot(t) | Alert::Failing(t) | Alert::Recovered(t) => t,
         }
     }
+
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Alert::Boot(_) => "boot",
+            Alert::Failing(_) => "failing",
+            Alert::Recovered(_) => "recovered",
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -54,10 +63,11 @@ pub struct StorageHealth {
     last_error: Option<String>,
     /// Writes lost during the current outage.
     lost_writes: u64,
-    /// The current outage has been reported to the user.
-    alerted: bool,
-    boot_alert: Option<String>,
-    recovered: Option<String>,
+    /// Channels ([`Channel::bit`]) the current outage was reported on.
+    alerted: u8,
+    /// Alert text + channels it was delivered on.
+    boot_alert: Option<(String, u8)>,
+    recovered: Option<(String, u8)>,
     /// Running on the internal fallback (no SD): degraded for the whole boot.
     degraded: bool,
     /// Total failed writes since boot (diagnostics).
@@ -78,11 +88,14 @@ impl StorageHealth {
         let lost = std::mem::take(&mut self.lost_writes);
         let err = self.last_error.take().unwrap_or_default();
         let dur = human_duration(now_ms.saturating_sub(start) / 1000);
-        if self.alerted {
-            self.alerted = false;
-            self.recovered = Some(format!(
-                "✅ SD card writable again after {dur}.\nWrites lost during the outage: {lost} \
-                 (log rows or notifications not saved)."
+        if self.alerted != 0 {
+            self.alerted = 0;
+            self.recovered = Some((
+                format!(
+                    "✅ SD card writable again after {dur}.\nWrites lost during the outage: {lost} \
+                     (log rows or notifications not saved)."
+                ),
+                0,
             ));
         }
         was_failing.then(|| {
@@ -120,7 +133,7 @@ impl StorageHealth {
 
     /// Set by the firmware right after boot.
     pub fn set_boot_alert(&mut self, text: impl Into<String>) {
-        self.boot_alert = Some(text.into());
+        self.boot_alert = Some((text.into(), 0));
     }
 
     /// Booted without the SD card (evidence on the internal fallback): the
@@ -135,13 +148,16 @@ impl StorageHealth {
         self.degraded || self.is_failing()
     }
 
-    /// Alerts not yet delivered, in sending order.
-    pub fn pending_alerts(&self) -> Vec<Alert> {
+    /// Alerts not yet delivered on `ch`, in sending order.
+    pub fn pending_alerts(&self, ch: Channel) -> Vec<Alert> {
+        let todo = |mask: u8| mask & ch.bit() == 0;
         let mut out = Vec::new();
-        if let Some(t) = &self.boot_alert {
-            out.push(Alert::Boot(t.clone()));
+        if let Some((t, m)) = &self.boot_alert {
+            if todo(*m) {
+                out.push(Alert::Boot(t.clone()));
+            }
         }
-        if self.is_failing() && !self.alerted {
+        if self.is_failing() && todo(self.alerted) {
             let err = self.last_error.as_deref().unwrap_or("?");
             out.push(Alert::Failing(format!(
                 "⚠️ SD card failing: evidence is NOT being saved.\nLast error: {err}\n\
@@ -151,17 +167,28 @@ impl StorageHealth {
                 RESTART_AFTER_MS / 60_000
             )));
         }
-        if let Some(t) = &self.recovered {
-            out.push(Alert::Recovered(t.clone()));
+        if let Some((t, m)) = &self.recovered {
+            if todo(*m) {
+                out.push(Alert::Recovered(t.clone()));
+            }
         }
         out
     }
 
-    pub fn alert_delivered(&mut self, a: &Alert) {
+    pub fn alert_delivered(&mut self, a: &Alert, ch: Channel) {
+        let b = ch.bit();
         match a {
-            Alert::Boot(_) => self.boot_alert = None,
-            Alert::Failing(_) => self.alerted = true,
-            Alert::Recovered(_) => self.recovered = None,
+            Alert::Boot(_) => {
+                if let Some((_, m)) = &mut self.boot_alert {
+                    *m |= b;
+                }
+            }
+            Alert::Failing(_) => self.alerted |= b,
+            Alert::Recovered(_) => {
+                if let Some((_, m)) = &mut self.recovered {
+                    *m |= b;
+                }
+            }
         }
     }
 }
@@ -179,26 +206,27 @@ mod tests {
         let mut h = StorageHealth::new();
         assert!(!h.error(1_000, "log", &err()));
         assert_eq!(h.ok(2_000), None, "a single glitch is not an outage");
-        assert!(h.pending_alerts().is_empty());
+        assert!(h.pending_alerts(Channel::Telegram).is_empty());
 
         assert!(!h.error(10_000, "log", &err()));
         assert!(!h.error(11_000, "log", &err()));
         assert!(h.error(12_000, "outbox", &err()));
         assert!(h.is_failing());
-        let alerts = h.pending_alerts();
+        let alerts = h.pending_alerts(Channel::Telegram);
         assert!(matches!(&alerts[..], [Alert::Failing(t)] if t.contains("outbox: I/O error")));
-        h.alert_delivered(&alerts[0]);
-        assert!(h.pending_alerts().is_empty(), "alerted once per outage");
+        h.alert_delivered(&alerts[0], Channel::Telegram);
+        assert!(h.pending_alerts(Channel::Telegram).is_empty(), "alerted once per outage");
+        assert_eq!(h.pending_alerts(Channel::Webhook).len(), 1, "channels are independent");
         assert!(!h.restart_due(12_000 + RESTART_AFTER_MS - 1));
         assert!(h.restart_due(12_000 + RESTART_AFTER_MS));
 
         let note = h.ok(70_000).unwrap();
         assert!(note.contains("uptime_ms=10000 to 70000") && note.contains("lost_writes=3"), "{note}");
         assert!(!h.is_failing());
-        let alerts = h.pending_alerts();
+        let alerts = h.pending_alerts(Channel::Telegram);
         assert!(matches!(&alerts[..], [Alert::Recovered(t)] if t.contains("1m 00s") && t.contains(": 3")));
-        h.alert_delivered(&alerts[0]);
-        assert!(h.pending_alerts().is_empty());
+        h.alert_delivered(&alerts[0], Channel::Telegram);
+        assert!(h.pending_alerts(Channel::Telegram).is_empty());
     }
 
     #[test]
@@ -208,6 +236,6 @@ mod tests {
             h.error(t, "log", &err());
         }
         assert!(h.ok(5).is_some(), "still logged");
-        assert!(h.pending_alerts().is_empty());
+        assert!(h.pending_alerts(Channel::Telegram).is_empty());
     }
 }

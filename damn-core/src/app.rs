@@ -28,10 +28,11 @@ use crate::drone_table::{DroneEvent, DroneTable};
 use crate::evidence::{EvidenceLog, LogRow};
 use crate::fsutil;
 use crate::notify::{self, Part};
-use crate::outbox::{Outbox, Record};
+use crate::outbox::{Channel, Outbox, Record};
 use crate::snooze::{SnoozeTable, CALLBACK_PREFIX};
 use crate::storage::StorageHealth;
 use crate::telegram::{self, Http, Telegram, TgError};
+use crate::webhook::{self, WebhookError};
 
 pub const FW_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -211,8 +212,11 @@ pub fn adopt_fallback(fallback: &Layout, primary: &Layout) -> io::Result<Adopted
     if fallback.logs().is_dir() {
         let dest_dir = primary.logs().join(ADOPTED_LOGS);
         std::fs::create_dir_all(&dest_dir)?;
-        let mut files: Vec<PathBuf> =
-            std::fs::read_dir(fallback.logs())?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_file()).collect();
+        let mut files: Vec<PathBuf> = std::fs::read_dir(fallback.logs())?
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .collect();
         files.sort();
         for src in files {
             let name = src.file_name().and_then(|n| n.to_str()).unwrap_or("log.csv").to_string();
@@ -251,6 +255,7 @@ pub struct Pipeline {
     decoder: Decoder,
     table: DroneTable,
     shared: Arc<Shared>,
+    channels: Vec<Channel>,
 }
 
 impl Pipeline {
@@ -260,6 +265,7 @@ impl Pipeline {
             decoder: Decoder::new(dcfg),
             table: DroneTable::new(cfg.disappear_timeout_s, cfg.track_interval_s),
             shared,
+            channels: cfg.channels(),
         }
     }
 
@@ -300,16 +306,19 @@ impl Pipeline {
                 e.sighting.verdict,
                 e.sighting.rssi
             );
-            // 2) Notifica, salvo snooze.
-            let Some(rec) = Record::from_event(e) else { continue };
-            if lock(&self.shared.snooze).is_snoozed(&e.sighting.key, &e.at) {
-                log::info!("{} snoozed: notification {} skipped (event logged)", e.sighting.key, rec.id);
-                continue;
-            }
-            let r = lock(&self.shared.outbox).enqueue(rec.clone());
-            if self.shared.check(mono_ms, "outbox", r).is_none() {
-                // SD giu': la notifica parte lo stesso, da memoria.
-                self.shared.push_fallback(rec);
+            // 2) Notifica, un record per canale. Lo snooze vale solo per
+            //    Telegram; il webhook riceve tutto (filtra chi lo riceve).
+            for &ch in &self.channels {
+                let Some(rec) = Record::from_event(e, ch) else { continue };
+                if ch == Channel::Telegram && lock(&self.shared.snooze).is_snoozed(&e.sighting.key, &e.at) {
+                    log::info!("{} snoozed: notification {} skipped (event logged)", e.sighting.key, rec.id);
+                    continue;
+                }
+                let r = lock(&self.shared.outbox).enqueue(rec.clone());
+                if self.shared.check(mono_ms, "outbox", r).is_none() {
+                    // SD giu': la notifica parte lo stesso, da memoria.
+                    self.shared.push_fallback(rec);
+                }
             }
         }
     }
@@ -349,6 +358,9 @@ const MAX_RETRY_AFTER_S: u64 = 60;
 pub struct NetService {
     cfg: Config,
     tg: Option<Telegram>,
+    /// Telegram configurato (`tg` viene preso in prestito durante la finestra).
+    has_tg: bool,
+    webhook: Option<String>,
     shared: Arc<Shared>,
     offset_path: PathBuf,
     offset: u64,
@@ -376,9 +388,23 @@ impl NetService {
 
     pub fn with_telegram(cfg: &Config, layout: &Layout, shared: Arc<Shared>, tg: Option<Telegram>) -> Self {
         let offset = fsutil::read_u64(&layout.tg_offset()).ok().flatten().unwrap_or(0);
+        // Record di canali tolti dalla configurazione: non partirebbero mai.
+        let has_tg = tg.is_some();
+        let has_wh = cfg.webhook_url.is_some();
+        let r = lock(&shared.outbox).retain_channels(|c| match c {
+            Channel::Telegram => has_tg,
+            Channel::Webhook => has_wh,
+        });
+        match r {
+            Ok(0) => {}
+            Ok(n) => log::warn!("outbox: {n} notifications dropped (their channel is no longer configured)"),
+            Err(e) => log::error!("outbox: cannot drop records of unconfigured channels: {e}"),
+        }
         NetService {
             cfg: cfg.clone(),
             tg,
+            has_tg,
+            webhook: cfg.webhook_url.clone(),
             shared,
             offset_path: layout.tg_offset(),
             offset,
@@ -390,9 +416,22 @@ impl NetService {
         }
     }
 
-    /// Lo storage va segnalato come guasto (SD in errore o avvio senza SD).
+    /// Canali configurati.
+    fn channels(&self) -> Vec<Channel> {
+        let mut v = Vec::new();
+        if self.has_tg {
+            v.push(Channel::Telegram);
+        }
+        if self.webhook.is_some() {
+            v.push(Channel::Webhook);
+        }
+        v
+    }
+
+    /// Da segnalare all'healthcheck come guasto: SD in errore, avvio senza
+    /// SD, o nessun canale di notifica configurato.
     fn storage_bad(&self) -> bool {
-        lock(&self.shared.storage).is_degraded()
+        lock(&self.shared.storage).is_degraded() || self.channels().is_empty()
     }
 
     /// Serve una finestra adesso?
@@ -403,10 +442,10 @@ impl NetService {
         let ntp = now >= self.ntp_next;
         let health = self.cfg.healthcheck_url.is_some()
             && (now >= self.health_next || self.storage_bad() != self.health_reported_failing);
-        let outbox = self.tg.is_some()
-            && (lock(&self.shared.outbox).has_sendable()
-                || !lock(&self.shared.fallback).is_empty()
-                || !lock(&self.shared.storage).pending_alerts().is_empty());
+        let chans = self.channels();
+        let alerts = chans.iter().any(|&c| !lock(&self.shared.storage).pending_alerts(c).is_empty());
+        let outbox = !chans.is_empty()
+            && (lock(&self.shared.outbox).has_sendable() || !lock(&self.shared.fallback).is_empty() || alerts);
         ntp || health || outbox
     }
 
@@ -467,14 +506,16 @@ impl NetService {
             }
         }
 
-        if let Some(tg) = self.tg.take() {
-            // Avvisi SD per primi; 3) getUpdates -> snooze. 4) flush outbox.
-            self.send_alerts(&tg, p, &mut rep);
-            self.poll_updates(&tg, p, &mut rep);
-            self.flush(&tg, p, &mut rep);
-            self.flush_fallback(&tg, p, &mut rep);
-            self.tg = Some(tg);
+        // Avvisi SD per primi; 3) getUpdates -> snooze (solo Telegram);
+        // 4) flush outbox, canali indipendenti.
+        let tg = self.tg.take();
+        self.send_alerts(tg.as_ref(), p, &mut rep);
+        if let Some(tg) = &tg {
+            self.poll_updates(tg, p, &mut rep);
         }
+        self.flush(tg.as_ref(), p, &mut rep);
+        self.flush_fallback(tg.as_ref(), p, &mut rep);
+        self.tg = tg;
 
         p.wifi_disconnect();
         if rep.errors.is_empty() {
@@ -487,17 +528,30 @@ impl NetService {
         rep
     }
 
-    fn send_alerts(&mut self, tg: &Telegram, p: &mut dyn Platform, rep: &mut WindowReport) {
-        let alerts = lock(&self.shared.storage).pending_alerts();
-        for a in alerts {
-            match tg.send_message(p.http(), a.text(), None) {
-                Ok(_) => {
-                    lock(&self.shared.storage).alert_delivered(&a);
-                    rep.alerts += 1;
-                }
-                Err(e) => {
-                    rep.errors.push(format!("SD alert: {e}"));
-                    return;
+    fn send_alerts(&mut self, tg: Option<&Telegram>, p: &mut dyn Platform, rep: &mut WindowReport) {
+        for ch in self.channels() {
+            let alerts = lock(&self.shared.storage).pending_alerts(ch);
+            for a in alerts {
+                let r = match ch {
+                    Channel::Telegram => match tg {
+                        Some(tg) => tg.send_message(p.http(), a.text(), None).map(|_| ()).map_err(|e| e.to_string()),
+                        None => continue,
+                    },
+                    Channel::Webhook => match &self.webhook {
+                        Some(url) => webhook::post(p.http(), url, &webhook::alert_body(a.kind(), a.text()))
+                            .map_err(|e| e.to_string()),
+                        None => continue,
+                    },
+                };
+                match r {
+                    Ok(()) => {
+                        lock(&self.shared.storage).alert_delivered(&a, ch);
+                        rep.alerts += 1;
+                    }
+                    Err(e) => {
+                        rep.errors.push(format!("SD alert ({}): {e}", ch.as_str()));
+                        break; // questo canale e' giu': gli altri continuano
+                    }
                 }
             }
         }
@@ -586,13 +640,52 @@ impl NetService {
         Ok(())
     }
 
-    fn flush(&mut self, tg: &Telegram, p: &mut dyn Platform, rep: &mut WindowReport) {
+    /// Consegna un record sul suo canale.
+    fn deliver(
+        &self,
+        tg: Option<&Telegram>,
+        p: &mut dyn Platform,
+        rec: &Record,
+        note: Option<&str>,
+        progress: impl FnMut(u8),
+    ) -> Result<(), SendError> {
+        match rec.channel {
+            Channel::Telegram => {
+                let tg = tg.ok_or(SendError { permanent: false, message: "Telegram not configured".into() })?;
+                Self::send_record(tg, p, rec, note, progress).map_err(SendError::from)
+            }
+            Channel::Webhook => {
+                let url = self
+                    .webhook
+                    .as_deref()
+                    .ok_or(SendError { permanent: false, message: "webhook not configured".into() })?;
+                let mut body = webhook::event_body(rec);
+                if let Some(n) = note {
+                    for k in ["text", "content"] {
+                        if let Some(t) = body[k].as_str() {
+                            body[k] = format!("{t}\n\n{n}").into();
+                        }
+                    }
+                    body["saved_on_sd"] = false.into();
+                }
+                webhook::post(p.http(), url, &body).map_err(SendError::from)
+            }
+        }
+    }
+
+    fn flush(&mut self, tg: Option<&Telegram>, p: &mut dyn Platform, rep: &mut WindowReport) {
+        // Canali con errore di rete in questa finestra: si salta il resto
+        // dei loro record, gli altri canali continuano.
+        let mut blocked: u8 = 0;
         let ids = lock(&self.shared.outbox).sendable_ids();
         for id in ids {
             let Some(rec) = lock(&self.shared.outbox).get(&id).cloned() else { continue };
+            if blocked & rec.channel.bit() != 0 {
+                continue;
+            }
             let mono = p.mono_ms();
             let now = self.shared.now(mono);
-            if lock(&self.shared.snooze).is_snoozed(&rec.payload.serial, &now) {
+            if rec.channel == Channel::Telegram && lock(&self.shared.snooze).is_snoozed(&rec.payload.serial, &now) {
                 let r = lock(&self.shared.outbox).drop_record(&id);
                 self.shared.check(mono, "outbox", r);
                 rep.dropped_snoozed += 1;
@@ -604,7 +697,7 @@ impl NetService {
                 return; // SD in errore: inutile proseguire
             }
             let shared = self.shared.clone();
-            let result = Self::send_record(tg, p, &rec, None, |n| {
+            let result = self.deliver(tg, p, &rec, None, |n| {
                 let _ = lock(&shared.outbox).set_progress(&id, n);
             });
             let mono = p.mono_ms();
@@ -617,12 +710,11 @@ impl NetService {
                     rep.sent += 1;
                 }
                 Err(e) => {
-                    let permanent = e.is_permanent();
-                    let r = lock(&self.shared.outbox).failed(&id, permanent);
+                    let r = lock(&self.shared.outbox).failed(&id, e.permanent);
                     self.shared.check(mono, "outbox", r);
-                    rep.errors.push(format!("send {id}: {e}"));
-                    if !permanent {
-                        return; // rete giu' o rate limit lungo: prossima finestra
+                    rep.errors.push(format!("send {id}: {}", e.message));
+                    if !e.permanent {
+                        blocked |= rec.channel.bit(); // rete giu' o rate limit lungo: prossima finestra
                     }
                 }
             }
@@ -630,38 +722,63 @@ impl NetService {
     }
 
     /// Notifiche tenute in RAM perche' l'outbox su SD non era scrivibile.
-    fn flush_fallback(&mut self, tg: &Telegram, p: &mut dyn Platform, rep: &mut WindowReport) {
+    fn flush_fallback(&mut self, tg: Option<&Telegram>, p: &mut dyn Platform, rep: &mut WindowReport) {
         const NOTE: &str = "⚠️ Event NOT saved on the SD card (card failing): this notification is the only record.";
-        loop {
-            let Some(mut rec) = lock(&self.shared.fallback).front().cloned() else { return };
+        let mut blocked: u8 = 0;
+        let queued: Vec<Record> = lock(&self.shared.fallback).iter().cloned().collect();
+        for mut rec in queued {
+            if blocked & rec.channel.bit() != 0 {
+                continue;
+            }
             let now = self.shared.now(p.mono_ms());
-            if lock(&self.shared.snooze).is_snoozed(&rec.payload.serial, &now) {
-                lock(&self.shared.fallback).pop_front();
+            if rec.channel == Channel::Telegram && lock(&self.shared.snooze).is_snoozed(&rec.payload.serial, &now) {
+                lock(&self.shared.fallback).retain(|r| r.id != rec.id);
                 rep.dropped_snoozed += 1;
                 continue;
             }
             let mut done = rec.progress;
-            let result = Self::send_record(tg, p, &rec, Some(NOTE), |n| done = n);
+            let result = self.deliver(tg, p, &rec, Some(NOTE), |n| done = n);
             rec.progress = done;
+            let mut q = lock(&self.shared.fallback);
             match result {
                 Ok(()) => {
-                    lock(&self.shared.fallback).pop_front();
+                    q.retain(|r| r.id != rec.id);
                     rep.sent += 1;
                 }
                 Err(e) => {
-                    rep.errors.push(format!("send {} (memory): {e}", rec.id));
-                    if e.is_permanent() {
+                    rep.errors.push(format!("send {} (memory): {}", rec.id, e.message));
+                    if e.permanent {
                         rec.permanent_failures += 1;
+                    } else {
+                        blocked |= rec.channel.bit();
                     }
-                    let mut q = lock(&self.shared.fallback);
                     if rec.permanent_failures >= crate::outbox::MAX_PERMANENT_FAILURES {
-                        q.pop_front();
-                    } else if let Some(front) = q.front_mut() {
-                        *front = rec;
+                        q.retain(|r| r.id != rec.id);
+                    } else if let Some(slot) = q.iter_mut().find(|r| r.id == rec.id) {
+                        *slot = rec;
                     }
-                    return; // si riprova alla prossima finestra
                 }
             }
         }
+    }
+}
+
+/// Errore d'invio su un canale qualsiasi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendError {
+    /// Ritentare non serve (4xx): conta verso il `FAILED`.
+    pub permanent: bool,
+    pub message: String,
+}
+
+impl From<TgError> for SendError {
+    fn from(e: TgError) -> Self {
+        SendError { permanent: e.is_permanent(), message: format!("telegram {e}") }
+    }
+}
+
+impl From<WebhookError> for SendError {
+    fn from(e: WebhookError) -> Self {
+        SendError { permanent: e.is_permanent(), message: format!("webhook {e}") }
     }
 }

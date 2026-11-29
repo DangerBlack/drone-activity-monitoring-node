@@ -24,6 +24,7 @@ pub mod outbox;
 pub mod snooze;
 pub mod storage;
 pub mod telegram;
+pub mod webhook;
 
 pub use remoteid;
 pub use remoteid::{Transmitter, Transport, Verdict};

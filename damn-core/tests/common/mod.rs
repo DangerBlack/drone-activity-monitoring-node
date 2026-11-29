@@ -1,8 +1,8 @@
 #![allow(dead_code)]
 pub use damn_core::fixtures as captures;
 
-use remoteid::capture;
 use damn_core::decode::RawFrame;
+use remoteid::capture;
 
 #[allow(unused_imports)]
 pub use damn_core::fixtures::{dji_beacon, BLE_ADDR};

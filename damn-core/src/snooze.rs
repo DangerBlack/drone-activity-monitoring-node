@@ -84,7 +84,10 @@ impl SnoozeTable {
         let (exp, shown) = match now.unix_ms {
             Some(ms) => {
                 let t = ms / 1000 + duration_s;
-                (Expiry::Unix(t), format!("until {}", Timestamp { mono_ms: 0, unix_ms: Some(t * 1000), boot_id: now.boot_id }.hhmm()))
+                (
+                    Expiry::Unix(t),
+                    format!("until {}", Timestamp { mono_ms: 0, unix_ms: Some(t * 1000), boot_id: now.boot_id }.hhmm()),
+                )
             }
             None => (
                 Expiry::Boot { boot_id: now.boot_id, mono_ms: now.mono_ms + duration_s * 1000 },

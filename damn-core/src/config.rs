@@ -20,6 +20,9 @@ pub struct Config {
     pub wifi_password: Option<String>,
     pub telegram_token: Option<String>,
     pub telegram_chat: Option<String>,
+    /// POST JSON di ogni APPEAR/DEPART (es. webhook n8n). Segreto: spesso
+    /// l'URL contiene un token.
+    pub webhook_url: Option<String>,
     pub healthcheck_url: Option<String>,
 
     pub ntp_interval_s: u64,
@@ -48,6 +51,7 @@ impl Default for Config {
             wifi_password: None,
             telegram_token: None,
             telegram_chat: None,
+            webhook_url: None,
             healthcheck_url: None,
             ntp_interval_s: 10_800,
             healthcheck_interval_s: None,
@@ -68,20 +72,20 @@ impl Default for Config {
 /// Cosa il device puo' fare con le credenziali presenti.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
-    /// Wi-Fi + Telegram configurati.
+    /// Wi-Fi + almeno un canale di notifica (Telegram e/o webhook).
     Full,
-    /// Wi-Fi configurato ma Telegram no: NTP + healthcheck, niente notifiche
-    /// (restano in outbox).
-    NoTelegram,
+    /// ERRORE di configurazione: nessun canale di notifica. Ascolta e logga
+    /// su SD, NTP + healthcheck (`/fail`), ma nessuno viene avvisato.
+    NoNotifier,
     /// Niente Wi-Fi: solo ascolto + log su SD.
     Offline,
 }
 
 impl Config {
     pub fn mode(&self) -> Mode {
-        match (self.has_wifi(), self.has_telegram()) {
+        match (self.has_wifi(), self.has_notifier()) {
             (true, true) => Mode::Full,
-            (true, false) => Mode::NoTelegram,
+            (true, false) => Mode::NoNotifier,
             (false, _) => Mode::Offline,
         }
     }
@@ -92,6 +96,28 @@ impl Config {
 
     pub fn has_telegram(&self) -> bool {
         self.telegram_token.is_some() && self.telegram_chat.is_some()
+    }
+
+    pub fn has_webhook(&self) -> bool {
+        self.webhook_url.is_some()
+    }
+
+    /// Almeno un canale di notifica configurato.
+    pub fn has_notifier(&self) -> bool {
+        self.has_telegram() || self.has_webhook()
+    }
+
+    /// Canali di notifica configurati.
+    pub fn channels(&self) -> Vec<crate::outbox::Channel> {
+        use crate::outbox::Channel;
+        let mut v = Vec::new();
+        if self.has_telegram() {
+            v.push(Channel::Telegram);
+        }
+        if self.has_webhook() {
+            v.push(Channel::Webhook);
+        }
+        v
     }
 
     /// Intervallo effettivo dell'healthcheck.
@@ -117,6 +143,7 @@ impl fmt::Debug for Config {
             .field("wifi_password", &redact(&self.wifi_password))
             .field("telegram_token", &redact(&self.telegram_token))
             .field("telegram_chat", &redact(&self.telegram_chat))
+            .field("webhook_url", &redact(&self.webhook_url))
             .field("healthcheck_url", &redact(&self.healthcheck_url))
             .field("ntp_interval_s", &self.ntp_interval_s)
             .field("healthcheck_interval_s", &self.healthcheck_interval_s)
@@ -172,7 +199,11 @@ fn unquote(v: &str) -> &str {
     }
 }
 
-const SECRET_KEYS: [&str; 3] = ["wifi_password", "telegram_token", "healthcheck_url"];
+const SECRET_KEYS: [&str; 4] = ["wifi_password", "telegram_token", "healthcheck_url", "webhook_url"];
+
+/// Testo dell'errore "nessun canale di notifica".
+pub const NO_NOTIFIER: &str = "no notification channel configured (telegram_token + telegram_chat, or webhook_url): \
+     drones are logged on the SD card but NOBODY is notified";
 
 /// Parsing del contenuto di `config.txt`. Non fallisce mai.
 pub fn parse(text: &str) -> (Config, Vec<Warning>) {
@@ -200,16 +231,21 @@ pub fn parse(text: &str) -> (Config, Vec<Warning>) {
         }
     }
 
+    if !cfg.has_notifier() {
+        warns.push(Warning { line: 0, message: format!("ERROR: {NO_NOTIFIER}") });
+    }
     if cfg.wifi_ssid.is_none() {
-        warns.push(Warning {
-            line: 0,
-            message: "wifi_ssid missing: degraded mode (listen + log, no network)".into(),
-        });
-    } else if !cfg.has_telegram() {
-        warns.push(Warning {
-            line: 0,
-            message: "telegram_token/telegram_chat missing: notifications disabled (kept in the outbox)".into(),
-        });
+        warns.push(Warning { line: 0, message: "wifi_ssid missing: degraded mode (listen + log, no network)".into() });
+    } else {
+        if cfg.telegram_token.is_some() != cfg.telegram_chat.is_some() {
+            warns.push(Warning {
+                line: 0,
+                message: "telegram_token and telegram_chat must both be set: Telegram disabled".into(),
+            });
+        }
+        if cfg.webhook_url.as_deref().is_some_and(|u| u.starts_with("http://")) {
+            warns.push(Warning { line: 0, message: "webhook_url is plain http: payload not encrypted".into() });
+        }
     }
     (cfg, warns)
 }
@@ -250,6 +286,12 @@ fn apply(c: &mut Config, key: &str, v: &str) -> Result<(), String> {
                 return Err("must start with https://".into());
             }
             c.healthcheck_url = opt_string(v)
+        }
+        "webhook_url" => {
+            if !v.is_empty() && !v.starts_with("https://") && !v.starts_with("http://") {
+                return Err("must start with https:// or http://".into());
+            }
+            c.webhook_url = opt_string(v)
         }
         "ntp_interval_s" => c.ntp_interval_s = secs(v, 60, 7 * 86_400)?,
         "healthcheck_interval_s" => c.healthcheck_interval_s = Some(secs(v, 60, 7 * 86_400)?),
@@ -307,7 +349,30 @@ mod tests {
         let (c, w) = parse("");
         assert_eq!(c, Config { ..Config::default() });
         assert_eq!(c.mode(), Mode::Offline);
-        assert_eq!(w.len(), 1);
+        assert_eq!(w.len(), 2);
+        assert!(w[0].message.starts_with("ERROR: no notification channel"), "{w:?}");
+    }
+
+    #[test]
+    fn channels_are_independent_and_none_is_an_error() {
+        let base = "wifi_ssid=x\n";
+        let (c, w) = parse(&format!("{base}webhook_url=https://n8n.local/webhook/s3cr3t\n"));
+        assert_eq!(c.mode(), Mode::Full);
+        assert_eq!(c.channels(), vec![crate::outbox::Channel::Webhook]);
+        assert!(w.is_empty(), "{w:?}");
+        assert!(!format!("{c:?}").contains("s3cr3t"));
+
+        let (c, _) = parse(&format!("{base}telegram_token=1:A\ntelegram_chat=2\nwebhook_url=http://10.0.0.2/x\n"));
+        assert_eq!(c.channels().len(), 2);
+
+        let (c, w) = parse(&format!("{base}telegram_token=1:A\n"));
+        assert_eq!(c.mode(), Mode::NoNotifier);
+        assert!(w.iter().any(|w| w.message.starts_with("ERROR:")));
+        assert!(w.iter().any(|w| w.message.contains("must both be set")));
+
+        let (c, w) = parse(&format!("{base}webhook_url=ftp://s3cr3t\n"));
+        assert_eq!(c.webhook_url, None);
+        assert!(w.iter().all(|w| !w.message.contains("s3cr3t")), "{w:?}");
     }
 
     #[test]

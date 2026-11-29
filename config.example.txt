@@ -7,9 +7,18 @@
 wifi_ssid       = MyNetwork
 wifi_password   = change-me
 
-# --- Telegram ---
+# --- Notification channels: at least one is required ---
+# Telegram and the webhook are independent: configure one or both.
+# With neither, drones are only logged on the card (an error at boot).
+
+# Telegram (with the Snooze button)
 telegram_token  = 123456:ABC-replace-me
 telegram_chat   = 987654321
+
+# Webhook: one JSON POST per drone arrival/departure (and per SD alert).
+# No snooze: filter on the receiving side (e.g. n8n). See docs/WEBHOOK.md.
+# Slack and Discord incoming-webhook URLs work as is.
+# webhook_url = https://n8n.example.com/webhook/replace-me
 
 # --- Monitoring (healthchecks.io dead-man's switch) ---
 # On healthchecks.io set: period 3h, grace 30-45 min.

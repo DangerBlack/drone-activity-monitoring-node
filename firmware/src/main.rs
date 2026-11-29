@@ -91,7 +91,11 @@ fn main() {
     // --- LOAD_CONFIG ------------------------------------------------------
     let (cfg, warnings) = config::load(&layout.config());
     for w in &warnings {
-        log::warn!("{w}");
+        if w.message.starts_with("ERROR") {
+            log::error!("{w}");
+        } else {
+            log::warn!("{w}");
+        }
     }
     log::info!("config: {cfg:?} mode={:?}", cfg.mode());
 
@@ -150,7 +154,7 @@ fn main() {
     }
 
     // --- LISTENING (pipeline thread) -------------------------------------
-    spawn_pipeline(&cfg, shared.clone(), rx, boot);
+    spawn_pipeline(&cfg, shared.clone(), rx, boot, !cfg.has_notifier());
 
     // --- WIFI_SERVICE (this thread) --------------------------------------
     let mut net = NetService::new(&cfg, &layout, shared.clone());
@@ -190,6 +194,7 @@ fn spawn_pipeline(
     shared: Arc<app::Shared>,
     rx: std::sync::mpsc::Receiver<rid_capture::Captured>,
     boot: Instant,
+    no_notifier: bool,
 ) {
     let mut pipe = Pipeline::new(cfg, shared.clone());
     std::thread::Builder::new()
@@ -217,6 +222,9 @@ fn spawn_pipeline(
                 if now - last_beat >= 60_000 {
                     last_beat = now;
                     heartbeat(&pipe, &shared, now);
+                    if no_notifier {
+                        log::error!("config: {}", config::NO_NOTIFIER);
+                    }
                 }
             }
         })

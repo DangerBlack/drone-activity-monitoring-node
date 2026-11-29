@@ -394,6 +394,7 @@ Due crate **separati** (non workspace: target e toolchain diversi).
 |   |   |-- outbox.rs           # /outbox/pending.ndjson at-least-once + sent-marker
 |   |   |-- snooze.rs           # /state/snooze.txt
 |   |   |-- telegram.rs         # Bot API sopra trait `Http`
+|   |   |-- webhook.rs          # canale webhook: POST JSON (n8n, Slack, Discord)
 |   |   |-- notify.rs           # Record -> messaggi (testo + 2 location + bottone)
 |   |   |-- app.rs              # boot/Pipeline (LISTENING)/NetService (WIFI_SERVICE), trait `Platform`
 |   |   |-- storage.rs          # salute SD: errori, prova periodica, avvisi
@@ -439,6 +440,14 @@ Su ESP-IDF la SD montata e' un path VFS: `damn-core` usa `std::fs`.
   valutabile si notifica (meglio un messaggio in piu').
 - Callback snooze accettati solo dalla `telegram_chat` configurata.
 - **Lingua**: messaggi su seriale e testi Telegram in inglese.
+- **Webhook** (`webhook.rs`, `webhook_url`): secondo canale di notifica,
+  POST JSON per APPEAR/DEPART e avvisi SD (formato in docs/WEBHOOK.md).
+  Telegram e webhook sono **indipendenti**: record di outbox per canale,
+  uno giu' non blocca l'altro. Lo **snooze vale solo per Telegram**: il
+  webhook riceve sempre tutto (i filtri li fa chi riceve, es. n8n).
+  Almeno un canale obbligatorio: senza nessuno -> `Mode::NoNotifier`,
+  errore su seriale a ogni heartbeat e healthcheck `/fail`; il log su SD
+  continua.
 - **SD guasta** (`storage.rs`): 3 scritture fallite di fila -> avviso Telegram diretto, healthcheck
   `<url>/fail`, notifiche da coda in RAM (max 32) con nota "NON salvato su
   SD"; al ripristino riga `STORAGE` con la finestra del guasto. Guasto per
@@ -511,7 +520,7 @@ vale sempre una consulenza.
 - **damn-core**: config (M2 logica), decode+trust (M3), tabella (M5),
   evidence log (M6), clock (M7 logica), outbox + NetService (M8 logica),
   Telegram (M9), snooze (M10), healthcheck (M11 logica) -> fatti e testati
-  su laptop (`cd damn-core && cargo test`): 47 test, inclusi pcap reali
+  su laptop (`cd damn-core && cargo test`): 51 test, inclusi pcap reali
   OpenDroneID (Wi-Fi beacon, NAN, BT5 Long Range) e spoofer noti (tutti
   `SPOOFED` con firma dello strumento).
 - **firmware**: scritti e compilati sd.rs (M2), rid_capture.rs (M4: NimBLE

@@ -10,9 +10,9 @@ use std::path::Path;
 use common::{captures, BLE_ADDR};
 use damn_core::app::{self, Layout, NetService, Pipeline, Platform};
 use damn_core::config;
-use damn_core::storage;
 use damn_core::decode::RawFrame;
 use damn_core::drone_table::EventKind;
+use damn_core::storage;
 use damn_core::telegram::{Http, HttpResponse, Telegram};
 use serde_json::{json, Value};
 
@@ -32,6 +32,12 @@ struct Mock {
     next_msg_id: i64,
     /// Rispondi 429 alla prossima send.
     rate_limit_once: bool,
+    /// Corpi JSON ricevuti dal webhook.
+    hooks: Vec<Value>,
+    /// Stato HTTP risposto dal webhook.
+    hook_status: u16,
+    /// Telegram irraggiungibile (errore di rete).
+    tg_down: bool,
 }
 
 impl Mock {
@@ -46,6 +52,9 @@ impl Mock {
             health_urls: vec![],
             next_msg_id: 100,
             rate_limit_once: false,
+            hooks: vec![],
+            hook_status: 200,
+            tg_down: false,
         }
     }
     fn methods(&self) -> Vec<&str> {
@@ -58,7 +67,14 @@ impl Mock {
 
 impl Http for Mock {
     fn post_json(&mut self, url: &str, body: &str) -> Result<HttpResponse, String> {
-        assert!(url.starts_with("https://api.telegram.org/botTKN/"));
+        if url == HOOK {
+            self.hooks.push(serde_json::from_str(body).unwrap());
+            return Ok(HttpResponse { status: self.hook_status, body: String::new() });
+        }
+        assert!(url.starts_with("https://api.telegram.org/botTKN/"), "{url}");
+        if self.tg_down {
+            return Err("connection reset".into());
+        }
         let method = url.rsplit('/').next().unwrap().to_string();
         let body: Value = serde_json::from_str(body).unwrap();
         self.calls.push((method.clone(), body));
@@ -111,6 +127,8 @@ impl Platform for Mock {
         self
     }
 }
+
+const HOOK: &str = "https://n8n.example/webhook/s3cr3t";
 
 const CFG: &str = "wifi_ssid=Casa\nwifi_password=x\ntelegram_token=TKN\ntelegram_chat=42\n\
                    healthcheck_url=https://hc-ping.com/abc\ndisappear_timeout_s=120\ntrack_interval_s=3\n";
@@ -437,4 +455,116 @@ fn internal_fallback_is_adopted_when_the_card_returns() {
     fs::write(fallback.logs().join(&name), "x\n").unwrap();
     app::adopt_fallback(&fallback, &primary).unwrap();
     assert_eq!(fs::read_dir(primary.logs().join(app::ADOPTED_LOGS)).unwrap().count(), before + 1);
+}
+
+/// Telegram e webhook: canali indipendenti; lo snooze vale solo per Telegram.
+#[test]
+fn webhook_and_telegram_are_independent() {
+    let sd = tempfile::tempdir().unwrap();
+    fs::write(sd.path().join("config.txt"), format!("{CFG}webhook_url={HOOK}\n")).unwrap();
+    let layout = Layout::new(sd.path());
+    let (cfg, warns) = config::load(&layout.config());
+    assert!(warns.is_empty(), "{warns:?}");
+    let (shared, _) = app::boot(&layout, &cfg, 0).unwrap();
+    let mut pipe = Pipeline::new(&cfg, shared.clone());
+    let mut net = NetService::new(&cfg, &layout, shared.clone());
+    let mut p = Mock::new();
+    p.now = 1_000;
+    net.run_window(&mut p);
+
+    fly(&mut pipe, 10_000, 10);
+    assert_eq!(app::lock(&shared.outbox).len(), 2, "un APPEAR per canale");
+
+    // --- webhook giu' (500): Telegram consegna lo stesso ---
+    p.hook_status = 500;
+    p.now = 21_000;
+    let rep = net.run_window(&mut p);
+    assert_eq!(rep.sent, 1, "{rep:?}");
+    assert!(rep.errors.iter().any(|e| e.contains("webhook HTTP 500")), "{rep:?}");
+    assert!(rep.errors.iter().all(|e| !e.contains("s3cr3t")), "URL mai negli errori");
+    assert_eq!(p.sends().len(), 3, "testo + 2 posizioni");
+    assert_eq!(app::lock(&shared.outbox).sendable_ids().len(), 1);
+
+    // --- webhook di nuovo su: consegna solo il webhook, niente doppioni ---
+    p.hook_status = 200;
+    p.calls.clear();
+    p.now = 200_000;
+    let rep = net.run_window(&mut p);
+    assert_eq!(rep.sent, 1, "{rep:?}");
+    assert!(p.sends().is_empty(), "Telegram aveva gia' consegnato");
+    let h = p.hooks.last().unwrap();
+    assert_eq!(h["source"], "damn");
+    assert_eq!(h["type"], "APPEAR");
+    assert_eq!(h["payload"]["serial"], "1596F3507452");
+    assert!(h["event_id"].as_str().unwrap().starts_with("1596F3507452@"));
+    let text = h["text"].as_str().unwrap();
+    assert_eq!(h["content"], h["text"], "Slack (text) e Discord (content)");
+    assert!(text.contains("Drone position:") && text.contains("openstreetmap.org"), "{text}");
+    assert!(!text.contains("Next:"), "nessun riferimento a messaggi Telegram successivi: {text}");
+    assert!(h["maps"]["drone"].as_str().unwrap().starts_with("https://www.openstreetmap.org/"));
+    assert!(app::lock(&shared.outbox).is_empty());
+
+    // --- snooze su Telegram: il DEPART va comunque al webhook ---
+    p.updates.push(json!([{
+        "update_id": 7,
+        "callback_query": {"id": "q", "data": "snooze:1596F3507452", "message": {"message_id": 1, "chat": {"id": 42}}}
+    }]));
+    p.now = 201_000;
+    net.run_window(&mut p);
+    for t in (202_000..=330_000).step_by(1_000) {
+        pipe.tick(t);
+    }
+    p.calls.clear();
+    p.now = 331_000;
+    let rep = net.run_window(&mut p);
+    assert_eq!(rep.dropped_snoozed, 0, "il record Telegram del DEPART non e' mai stato creato: {rep:?}");
+    assert!(p.sends().is_empty());
+    assert_eq!(p.hooks.last().unwrap()["type"], "DEPART");
+
+    // --- e al contrario: Telegram giu', il webhook consegna ---
+    let hooks_before = p.hooks.len();
+    p.tg_down = true;
+    fly(&mut pipe, 400_000, 4); // nuovo APPEAR (ancora in snooze su Telegram)
+    p.now = 410_000;
+    let rep = net.run_window(&mut p);
+    assert!(rep.errors.iter().any(|e| e.starts_with("getUpdates")), "{rep:?}");
+    assert!(p.hooks.len() > hooks_before, "webhook consegnato con Telegram giu'");
+}
+
+#[test]
+fn webhook_only_and_no_channel_at_all() {
+    // Solo webhook: Telegram mai chiamato (neanche getUpdates).
+    let sd = tempfile::tempdir().unwrap();
+    fs::write(sd.path().join("config.txt"), format!("wifi_ssid=Casa\nwebhook_url={HOOK}\n")).unwrap();
+    let layout = Layout::new(sd.path());
+    let (cfg, _) = config::load(&layout.config());
+    assert_eq!(cfg.mode(), config::Mode::Full);
+    let (shared, _) = app::boot(&layout, &cfg, 0).unwrap();
+    let mut pipe = Pipeline::new(&cfg, shared.clone());
+    let mut net = NetService::new(&cfg, &layout, shared.clone());
+    let mut p = Mock::new();
+    fly(&mut pipe, 10_000, 5);
+    p.now = 20_000;
+    let rep = net.run_window(&mut p);
+    assert_eq!(rep.sent, 1, "{rep:?}");
+    assert!(p.calls.is_empty(), "nessuna chiamata Telegram: {:?}", p.methods());
+    assert_eq!(p.hooks[0]["type"], "APPEAR");
+
+    // Nessun canale: errore di configurazione, si logga, healthcheck /fail.
+    let sd = tempfile::tempdir().unwrap();
+    fs::write(sd.path().join("config.txt"), "wifi_ssid=Casa\nhealthcheck_url=https://hc-ping.com/abc\n").unwrap();
+    let layout = Layout::new(sd.path());
+    let (cfg, warns) = config::load(&layout.config());
+    assert_eq!(cfg.mode(), config::Mode::NoNotifier);
+    assert!(warns.iter().any(|w| w.message.starts_with("ERROR:")));
+    let (shared, _) = app::boot(&layout, &cfg, 0).unwrap();
+    let mut pipe = Pipeline::new(&cfg, shared.clone());
+    let mut net = NetService::new(&cfg, &layout, shared.clone());
+    fly(&mut pipe, 10_000, 5);
+    assert!(read_logs(&layout.logs()).iter().any(|l| l.contains(",APPEAR,")), "la prova si scrive comunque");
+    assert!(app::lock(&shared.outbox).is_empty());
+    let mut p = Mock::new();
+    p.now = 20_000;
+    net.run_window(&mut p);
+    assert_eq!(p.health_urls, ["https://hc-ping.com/abc/fail"]);
 }

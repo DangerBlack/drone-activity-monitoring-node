@@ -10,6 +10,10 @@
 //!   l'`event_id` nel testo lo rende riconoscibile);
 //! - marker orfano (crash dopo la rimozione del record) -> cancellato.
 //!
+//! Un record per evento **e per canale** ([`Channel`]): Telegram e webhook
+//! sono indipendenti (uno giu' non blocca l'altro, niente doppioni sul
+//! canale che ha gia' consegnato).
+//!
 //! In piu' rispetto alla §10: `progress` = quanti sotto-messaggi Telegram
 //! (testo, posizione drone, posizione pilota) sono gia' andati a buon fine,
 //! persistito dopo ciascuno. Un crash a meta' rimanda solo il resto.
@@ -34,6 +38,34 @@ pub const MAX_PERMANENT_FAILURES: u32 = 10;
 pub enum NotifyKind {
     Appear,
     Depart,
+}
+
+/// Canale di notifica.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Channel {
+    #[default]
+    Telegram,
+    Webhook,
+}
+
+impl Channel {
+    pub const ALL: [Channel; 2] = [Channel::Telegram, Channel::Webhook];
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Channel::Telegram => "telegram",
+            Channel::Webhook => "webhook",
+        }
+    }
+
+    /// Bit per maschere di canali.
+    pub fn bit(&self) -> u8 {
+        match self {
+            Channel::Telegram => 1,
+            Channel::Webhook => 2,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,7 +121,7 @@ impl Payload {
             id_known: s.id_known,
             trust: s.verdict.name().to_ascii_uppercase(),
             trust_worst: e.worst_verdict.name().to_ascii_uppercase(),
-            score: s.score as f64,
+            score: (s.score as f64 * 1000.0).round() / 1000.0, // niente residui f32 (0.4499999...)
             reasons: s.reasons.clone(),
             spoofer: s.spoofer.map(str::to_string),
             time: e.at.display(),
@@ -116,8 +148,10 @@ impl Payload {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Record {
-    /// `<event_id>/<type>`: unico per notifica.
+    /// `<event_id>/<type>/<channel>`: unico per notifica.
     pub id: String,
+    #[serde(default)]
+    pub channel: Channel,
     #[serde(rename = "type")]
     pub kind: NotifyKind,
     pub event_id: String,
@@ -132,8 +166,8 @@ pub struct Record {
 }
 
 impl Record {
-    /// Record per un evento; `None` per i TRACK (non notificati).
-    pub fn from_event(e: &DroneEvent) -> Option<Self> {
+    /// Record per un evento su `channel`; `None` per i TRACK (non notificati).
+    pub fn from_event(e: &DroneEvent, channel: Channel) -> Option<Self> {
         let kind = match e.kind {
             EventKind::Appear => NotifyKind::Appear,
             EventKind::Depart => NotifyKind::Depart,
@@ -144,7 +178,8 @@ impl Record {
             NotifyKind::Depart => "DEPART",
         };
         Some(Record {
-            id: format!("{}/{tag}", e.event_id),
+            id: format!("{}/{tag}/{}", e.event_id, channel.as_str()),
+            channel,
             kind,
             event_id: e.event_id.clone(),
             payload: Payload::from_event(e),
@@ -306,6 +341,18 @@ impl Outbox {
         })
     }
 
+    /// Rimuove i record dei canali per cui `keep` e' falso (canale tolto dalla
+    /// configurazione). Ritorna quanti ne ha rimossi.
+    pub fn retain_channels(&mut self, keep: impl Fn(Channel) -> bool) -> io::Result<usize> {
+        let before = self.records.len();
+        self.records.retain(|r| keep(r.channel));
+        let removed = before - self.records.len();
+        if removed > 0 {
+            self.persist()?;
+        }
+        Ok(removed)
+    }
+
     /// Rimuove senza inviare (drone in snooze).
     pub fn drop_record(&mut self, id: &str) -> io::Result<()> {
         self.records.retain(|r| r.id != id);
@@ -320,6 +367,7 @@ mod tests {
     fn rec(id: &str) -> Record {
         Record {
             id: format!("{id}/APPEAR"),
+            channel: Channel::Telegram,
             kind: NotifyKind::Appear,
             event_id: id.into(),
             payload: Payload {

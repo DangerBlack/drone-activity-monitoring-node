@@ -3,6 +3,38 @@
 Newest entries first. Each entry: what was done, decisions taken, what is
 still open. The design spec is `CLAUDE.md` (Italian).
 
+## 2026-11-29 — Webhook notification channel
+
+A second, independent notification channel: `webhook_url` in
+`config.txt`, one JSON POST per APPEAR / DEPART and per SD alert. Meant for
+n8n (where e-mail, filters and anything else can be built); the body also
+carries `text` and `content`, so Slack and Discord incoming webhooks take it
+as is. Direct e-mail (SMTP) was considered and rejected: no SMTP client in
+ESP-IDF, and Outlook/Gmail are phasing out password-based SMTP.
+
+### Decisions
+
+- **Independent channels.** Outbox records are per event *and* channel
+  (`<event_id>/<type>/<channel>`); a network error blocks only that
+  channel for the rest of the window, and a channel that delivered is
+  never re-sent. Records of a channel removed from the config are dropped
+  at boot.
+- **Snooze is Telegram-only.** The webhook always receives every
+  APPEAR/DEPART; filtering is the receiver's job.
+- **At least one channel.** With neither: `Mode::NoNotifier`, an `ERROR:`
+  config warning, the error repeated on serial with every heartbeat, and
+  the healthcheck pinged on `/fail`. Evidence logging continues.
+- SD alerts go to every configured channel, tracked per channel.
+- `http://` webhook URLs are accepted (local n8n) with a warning; the URL
+  is a secret (redacted, never in errors).
+- Webhook text puts positions inline with OpenStreetMap links instead of
+  Telegram's separate location messages.
+- 4xx except 408/429 are permanent (10 tries, then `FAILED`); network
+  errors, 5xx, 408, 429 retry without limit.
+- `score` in the payload is rounded to 3 decimals (f32 residue).
+
+Format and an n8n recipe: `docs/WEBHOOK.md`. 51 tests.
+
 ## 2026-11-29 — Serial and Telegram messages in English
 
 All serial log lines, config warnings, window-report errors and Telegram
