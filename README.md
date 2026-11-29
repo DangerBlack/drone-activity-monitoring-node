@@ -1,5 +1,13 @@
 # D.A.M.N. — Drone Activity Monitoring Node
 
+> [!WARNING]
+> **Experimental, not yet field-tested.** The logic is covered by tests on
+> a laptop, but the firmware has never run on a real ESP32-S3 nor been
+> checked against a real drone. Radio capture (especially BLE 5 Long Range),
+> SD handling and Telegram delivery may not work yet. Do not rely on it as
+> your only record of an incident. Progress is tracked in
+> [`docs/DEVLOG.md`](docs/DEVLOG.md).
+
 An always-on ESP32-S3 device that passively listens for drone **Remote ID**
 broadcasts (ASTM F3411 / EN 4709-002, plus DJI DroneID over Wi-Fi). When a
 drone flies over the property it:
