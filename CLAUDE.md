@@ -442,9 +442,8 @@ Su ESP-IDF la SD montata e' un path VFS: `sentinel-core` usa `std::fs`.
   `<url>/fail`, notifiche da coda in RAM (max 32) con nota "NON salvato su
   SD"; al ripristino riga `STORAGE` con la finestra del guasto. Guasto per
   10 min -> riavvio (non con un drone presente, salvo +30 min).
-  Niente scritture di prova frequenti (usura SD): la verifica sono le
-  scritture vere (passaggi di droni, riga `CLOCK` a ogni NTP, ogni 3 h);
-  prova scrittura/rilettura solo dopo 7 giorni senza scritture.
+  Nessuna scrittura di prova (usura SD): la verifica sono le scritture
+  vere (passaggi di droni, riga `CLOCK` a ogni NTP, ogni 3 h).
 - **Riserva in flash interna** (partizione `storage`, ~9.9 MB, `/flash`):
   copia di config.txt e contatore boot; senza SD all'avvio si lavora li'
   (avviso + healthcheck `/fail` per tutto il boot); quando la SD torna le
@@ -511,7 +510,7 @@ vale sempre una consulenza.
 - **sentinel-core**: config (M2 logica), decode+trust (M3), tabella (M5),
   evidence log (M6), clock (M7 logica), outbox + NetService (M8 logica),
   Telegram (M9), snooze (M10), healthcheck (M11 logica) -> fatti e testati
-  su laptop (`cd sentinel-core && cargo test`): 48 test, inclusi pcap reali
+  su laptop (`cd sentinel-core && cargo test`): 47 test, inclusi pcap reali
   OpenDroneID (Wi-Fi beacon, NAN, BT5 Long Range) e spoofer noti (tutti
   `SPOOFED` con firma dello strumento).
 - **firmware**: scritti e compilati sd.rs (M2), rid_capture.rs (M4: NimBLE

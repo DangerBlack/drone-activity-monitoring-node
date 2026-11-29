@@ -30,7 +30,7 @@ use crate::fsutil;
 use crate::notify::{self, Part};
 use crate::outbox::{Outbox, Record};
 use crate::snooze::{SnoozeTable, CALLBACK_PREFIX};
-use crate::storage::{self, StorageHealth};
+use crate::storage::StorageHealth;
 use crate::telegram::{self, Http, Telegram, TgError};
 
 pub const FW_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -88,7 +88,6 @@ pub struct Shared {
     pub storage: Mutex<StorageHealth>,
     /// Notifiche che non e' stato possibile accodare su SD (non persistenti).
     pub fallback: Mutex<VecDeque<Record>>,
-    state_dir: PathBuf,
 }
 
 impl Shared {
@@ -126,14 +125,6 @@ impl Shared {
         self.check(at.mono_ms, &format!("log {kind}"), r);
     }
 
-    /// Prova di scrittura/rilettura se dovuta (vedi [`storage::probe`]).
-    pub fn probe_storage(&self, mono_ms: u64) {
-        if lock(&self.storage).probe_due(mono_ms) {
-            let r = storage::probe(&self.state_dir, mono_ms);
-            self.check(mono_ms, "probe", r);
-        }
-    }
-
     fn push_fallback(&self, rec: Record) {
         let mut q = lock(&self.fallback);
         if q.iter().any(|r| r.id == rec.id) {
@@ -168,7 +159,6 @@ pub fn boot(layout: &Layout, cfg: &Config, mono_ms: u64) -> io::Result<(Arc<Shar
         drones_present: AtomicUsize::new(0),
         storage: Mutex::new(StorageHealth::new()),
         fallback: Mutex::new(VecDeque::new()),
-        state_dir: layout.state(),
     });
     let pending = lock(&shared.outbox).len();
     shared.log_system(
@@ -294,7 +284,6 @@ impl Pipeline {
         self.decoder.expire(mono_ms);
         let events = self.table.expire(at);
         self.record(&events, mono_ms);
-        self.shared.probe_storage(mono_ms);
         events
     }
 
