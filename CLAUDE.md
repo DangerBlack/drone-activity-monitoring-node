@@ -396,6 +396,7 @@ Due crate **separati** (non workspace: target e toolchain diversi).
 |   |   |-- telegram.rs         # Bot API sopra trait `Http`
 |   |   |-- notify.rs           # Record -> messaggi (testo + 2 location + bottone)
 |   |   |-- app.rs              # boot/Pipeline (LISTENING)/NetService (WIFI_SERVICE), trait `Platform`
+|   |   |-- capture.rs          # pre-filtri Wi-Fi/BLE + riassemblaggio frammenti BLE5
 |   |   |-- fsutil.rs           # replace "atomico" su FAT, recovery .tmp
 |   |   `-- fixtures.rs         # frame reali (da captures.rs §12b) per test + autotest
 |   `-- tests/                  # fixtures.rs (M3), end_to_end.rs, data/*.pcap (OpenDroneID + spoofer)
@@ -405,9 +406,9 @@ Due crate **separati** (non workspace: target e toolchain diversi).
     `-- src/
         |-- main.rs             # bring-up + (poi) thread Pipeline / NetService
         |-- selftest.rs         # decode+trust su fixture al boot
-        |-- (M2) sd.rs          # mount SPI SD su /sd via esp_vfs_fat_sdspi_mount
-        |-- (M4) rid_capture.rs # NimBLE scan + Wi-Fi promiscuous -> RawFrame (canale)
-        `-- (M8) platform.rs    # impl Platform: Wi-Fi on-demand, SNTP, EspHttpConnection
+        |-- sd.rs               # mount SPI SD su /sd (pin fissi: config.txt sta sulla SD)
+        |-- rid_capture.rs      # NimBLE ext scan + Wi-Fi promiscuous -> RawFrame (canale)
+        `-- platform.rs         # impl Platform: Wi-Fi on-demand, SNTP, EspHttpConnection
 ```
 
 Regola: tutto cio' che non tocca hardware va in `sentinel-core`, con test.
@@ -497,13 +498,15 @@ vale sempre una consulenza.
 - **sentinel-core**: config (M2 logica), decode+trust (M3), tabella (M5),
   evidence log (M6), clock (M7 logica), outbox + NetService (M8 logica),
   Telegram (M9), snooze (M10), healthcheck (M11 logica) -> fatti e testati
-  su laptop (`cd sentinel-core && cargo test`): 38 test, inclusi pcap reali
+  su laptop (`cd sentinel-core && cargo test`): 43 test, inclusi pcap reali
   OpenDroneID (Wi-Fi beacon, NAN, BT5 Long Range) e spoofer noti (tutti
   `SPOOFED` con firma dello strumento).
-- **firmware**: M1 (scaffolding + autotest) compila con ESP-IDF 5.5.5
-  (toolchain esp, Rust 1.97; prima `. ~/export-esp.sh`). Non ancora flashato.
-  ATTENZIONE: niente deserializzazione serde di `f32` sul target (crash LLVM
-  Xtensa, vedi docs/DEVLOG.md). Da fare: sd.rs (M2 mount), rid_capture.rs
-  (M4, rischio principale), platform.rs (M7/M8: Wi-Fi on-demand, SNTP, HTTP).
+- **firmware**: scritti e compilati sd.rs (M2), rid_capture.rs (M4: NimBLE
+  ext scan 1M + coded PHY, Wi-Fi promiscuous), platform.rs (M7/M8: Wi-Fi
+  on-demand, SNTP, HTTPS), main.rs (thread pipeline + loop servizio).
+  MAI eseguiti su hardware. Prima `. ~/export-esp.sh`. Partizioni in
+  `firmware/partitions.csv` (app 6 MB, immagine ~2 MB). ATTENZIONE: niente
+  deserializzazione serde di `f32` sul target (crash LLVM Xtensa). Checklist
+  del primo flash in docs/DEVLOG.md.
 - Board non ancora arrivata: nessuna prova su hardware.
 

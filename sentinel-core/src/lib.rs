@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 pub mod app;
+pub mod capture;
 pub mod clock;
 pub mod config;
 pub mod decode;
@@ -23,4 +24,5 @@ pub mod outbox;
 pub mod snooze;
 pub mod telegram;
 
+pub use remoteid;
 pub use remoteid::{Transmitter, Transport, Verdict};

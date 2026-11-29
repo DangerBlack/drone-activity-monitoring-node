@@ -28,8 +28,7 @@ wifi_connect_timeout_s = 20
 # --- Log ---
 # log_max_bytes = 0              # cap per file giornaliero (0 = nessun cap)
 
-# --- Pin SD (opzionali; default nel firmware) ---
-# sd_cs = 10
-# sd_sck = 12
-# sd_mosi = 11
-# sd_miso = 13
+# --- Pin SD ---
+# NON configurabili da qui: questo file sta sulla SD, quindi i pin per
+# leggerla sono fissati nel firmware (CS=10, SCK=12, MOSI=11, MISO=13,
+# vedi firmware/src/sd.rs). Le chiavi sd_* vengono accettate ma ignorate.

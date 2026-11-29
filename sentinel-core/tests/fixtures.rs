@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use common::{captures, BLE_ADDR};
 use sentinel_core::decode::{Decoder, DecoderConfig, RawFrame, Sighting};
-use sentinel_core::{Transport, Verdict};
+use sentinel_core::{remoteid, Transport, Verdict};
 
 fn run(frames: &[(u64, RawFrame)], synced: bool) -> (BTreeMap<String, Sighting>, Decoder) {
     let mut dec = Decoder::new(DecoderConfig::default());
@@ -115,4 +115,55 @@ fn known_spoofers_are_flagged_spoofed() {
             assert_eq!(s.spoofer, Some(tool), "{file} {k}");
         }
     }
+}
+
+/// The capture pre-filter (run inside the Wi-Fi task on the device) must
+/// let through every frame that carries Remote ID, and drop the ordinary
+/// beacons of nearby access points.
+#[test]
+fn wifi_prefilter_on_real_captures() {
+    use sentinel_core::capture::wifi_is_candidate;
+    for file in [
+        "odid_wifi_sample.pcap",
+        "odid_wifi_bcn_sample.pcap",
+        "spoof/cdc_wifi_random3.pcap",
+        "spoof/jjshoots_esp8266_beacon_1drone.pcap",
+    ] {
+        let (mut kept, mut dropped) = (0, 0);
+        for (_, raw) in common::pcap_frames(file) {
+            let RawFrame::Wifi { frame, .. } = &raw else { continue };
+            let has_rid = remoteid::wifi::parse_frame(frame).is_ok();
+            let kept_it = wifi_is_candidate(frame);
+            assert!(!has_rid || kept_it, "{file}: Remote ID frame dropped by the pre-filter");
+            if kept_it {
+                kept += 1;
+            } else {
+                dropped += 1;
+            }
+        }
+        assert!(kept > 0, "{file}");
+        if file == "odid_wifi_sample.pcap" {
+            assert_eq!((kept, dropped), (42, 21), "the 21 plain beacons must be filtered out");
+        }
+    }
+    assert!(wifi_is_candidate(&common::dji_beacon([1, 2, 3, 4, 5, 6])));
+}
+
+#[test]
+fn ble_prefilter_and_reassembly() {
+    use sentinel_core::capture::{ble_is_candidate, FragStatus, Reassembler};
+    for f in captures::ADV_FRAMES {
+        assert!(ble_is_candidate(f));
+    }
+    assert!(!ble_is_candidate(&[0x02, 0x01, 0x06, 0x03, 0x03, 0x0f, 0x18]));
+
+    // A BT5 message pack split across a chain still decodes once reassembled.
+    let frames = common::pcap_frames("odid_bt5_lr_sample.pcapng");
+    let RawFrame::Ble { addr, adv, .. } = &frames[0].1 else { panic!() };
+    let mut r = Reassembler::new();
+    let (a, b) = adv.split_at(adv.len() / 2);
+    assert_eq!(r.push(*addr, 3, FragStatus::Incomplete, a), None);
+    let whole = r.push(*addr, 3, FragStatus::Complete, b).unwrap();
+    assert_eq!(&whole, adv);
+    assert!(ble_is_candidate(&whole));
 }

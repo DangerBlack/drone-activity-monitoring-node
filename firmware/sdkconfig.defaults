@@ -5,8 +5,10 @@
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=20000
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
-# App grande: remoteid(verify) + TLS + BT + Wi-Fi. Se non basta -> partizioni custom.
-CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+# Partizioni: le scrive espflash da ../partitions.csv (runner in
+# .cargo/config.toml), app da 6 MB: l'immagine e' ~2 MB. La tabella che
+# ESP-IDF genera qui NON viene flashata, quindi non la personalizziamo
+# (esp-idf-sys la cercherebbe nella sua cartella di build in target/).
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=30
 
 # --- PSRAM 8 MB octal (N16R8) ---
