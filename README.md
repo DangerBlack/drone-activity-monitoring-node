@@ -90,3 +90,10 @@ it is back.
   (MIT): `detector.rs` was the model for `decode.rs`; `captures.rs` provided
   the baked-in test frames (`damn-core/src/fixtures.rs`).
 - OpenDroneID sample captures (Apache-2.0), see `damn-core/tests/data/`.
+
+## License
+
+[MIT](LICENSE). Third-party material keeps its own license: the test frames
+derived from `Mattbusel/remoteid-esp32` are MIT (attribution in
+`damn-core/src/fixtures.rs`); the OpenDroneID captures in
+`damn-core/tests/data/` are Apache-2.0 (license file alongside).
