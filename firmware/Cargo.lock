@@ -345,6 +345,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "damn-core"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "remoteid",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "damn-fw"
+version = "0.1.0"
+dependencies = [
+ "damn-core",
+ "embuild",
+ "esp-idf-svc",
+ "log",
+]
+
+[[package]]
 name = "darling"
 version = "0.21.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1260,26 +1280,6 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 dependencies = [
  "serde",
  "serde_core",
-]
-
-[[package]]
-name = "sentinel-core"
-version = "0.1.0"
-dependencies = [
- "log",
- "remoteid",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "sentinel-fw"
-version = "0.1.0"
-dependencies = [
- "embuild",
- "esp-idf-svc",
- "log",
- "sentinel-core",
 ]
 
 [[package]]

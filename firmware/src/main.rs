@@ -1,4 +1,4 @@
-//! Drone Remote ID Sentinel — ESP32-S3 firmware (std / ESP-IDF).
+//! D.A.M.N. (Drone Activity Monitoring Node) — ESP32-S3 firmware (std / ESP-IDF).
 //!
 //! Boot sequence (CLAUDE.md §6):
 //! 1. self-test: decode + trust on baked-in real frames;
@@ -12,7 +12,7 @@
 //! 6. main thread: WIFI_SERVICE windows when due (the first one is the
 //!    cold-start NTP sync).
 //!
-//! All the logic is in `sentinel-core`; this crate is only hardware.
+//! All the logic is in `damn-core`; this crate is only hardware.
 //! Receive-only: never transmits on the drones' channels.
 
 use std::sync::atomic::Ordering;
@@ -24,8 +24,8 @@ use esp_idf_svc::ble::BleDriver;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
-use sentinel_core::app::{self, Layout, NetService, Pipeline, Platform};
-use sentinel_core::config::{self, Config};
+use damn_core::app::{self, Layout, NetService, Pipeline, Platform};
+use damn_core::config::{self, Config};
 
 mod flash;
 mod platform;
@@ -41,7 +41,7 @@ fn main() {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
     let boot = Instant::now();
-    log::info!("sentinel-fw {} starting (ESP32-S3, std/esp-idf)", env!("CARGO_PKG_VERSION"));
+    log::info!("damn-fw {} starting (ESP32-S3, std/esp-idf)", env!("CARGO_PKG_VERSION"));
 
     selftest::run();
 

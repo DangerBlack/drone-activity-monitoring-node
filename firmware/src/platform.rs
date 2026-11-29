@@ -15,9 +15,9 @@ use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sntp::{EspSntp, SyncStatus};
 use esp_idf_svc::sys::{self, EspError};
 use esp_idf_svc::wifi::{AuthMethod, ClientConfiguration, Configuration, EspWifi};
-use sentinel_core::app::Platform;
-use sentinel_core::config::Config;
-use sentinel_core::telegram::{Http, HttpResponse};
+use damn_core::app::Platform;
+use damn_core::config::Config;
+use damn_core::telegram::{Http, HttpResponse};
 
 use crate::rid_capture;
 

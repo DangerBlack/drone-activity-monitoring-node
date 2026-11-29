@@ -1,8 +1,8 @@
 //! Autotest al boot: la catena decode -> trust gira sul target con frame
 //! reali, prima che la radio live esista. Stessi frame dei `cargo test`.
 
-use sentinel_core::decode::{Decoder, DecoderConfig, RawFrame};
-use sentinel_core::fixtures;
+use damn_core::decode::{Decoder, DecoderConfig, RawFrame};
+use damn_core::fixtures;
 
 pub fn run() {
     let mut dec = Decoder::new(DecoderConfig::default());
@@ -30,7 +30,7 @@ pub fn run() {
     report("Wi-Fi DJI", last);
 }
 
-fn report(what: &str, s: Option<sentinel_core::decode::Sighting>) {
+fn report(what: &str, s: Option<damn_core::decode::Sighting>) {
     match s {
         Some(s) => log::info!(
             "selftest {what}: OK serial={} trust={} score={:.2} pos={:?} pilot={:?} alt={:?} model={:?}",

@@ -24,8 +24,8 @@ use std::time::Instant;
 use esp_idf_svc::ble::BleDriver;
 use esp_idf_svc::ble::HostEvent;
 use esp_idf_svc::sys;
-use sentinel_core::capture::{ble_is_candidate, wifi_is_candidate, FragStatus, Reassembler};
-use sentinel_core::decode::RawFrame;
+use damn_core::capture::{ble_is_candidate, wifi_is_candidate, FragStatus, Reassembler};
+use damn_core::decode::RawFrame;
 
 /// A captured frame with its uptime (ms).
 pub type Captured = (u64, RawFrame);

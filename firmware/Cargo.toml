@@ -1,15 +1,15 @@
 [package]
-name = "sentinel-fw"
+name = "damn-fw"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
-description = "Firmware ESP32-S3 (std / ESP-IDF) del Drone Remote ID Sentinel"
+description = "Firmware ESP32-S3 (std / ESP-IDF) del D.A.M.N. (Drone Activity Monitoring Node)"
 license = "MIT"
 publish = false
 
 [[bin]]
-name = "sentinel-fw"
-harness = false # niente test harness sul target: i test girano in ../sentinel-core
+name = "damn-fw"
+harness = false # niente test harness sul target: i test girano in ../damn-core
 
 [profile.release]
 opt-level = "s"
@@ -22,7 +22,7 @@ opt-level = "z" # BT + Wi-Fi + TLS a -O0 non stanno nella partizione app
 [dependencies]
 log = "0.4"
 esp-idf-svc = "0.54"
-sentinel-core = { path = "../sentinel-core" }
+damn-core = { path = "../damn-core" }
 
 [build-dependencies]
 embuild = "0.33"

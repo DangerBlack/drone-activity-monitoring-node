@@ -3,6 +3,14 @@
 Newest entries first. Each entry: what was done, decisions taken, what is
 still open. The design spec is `CLAUDE.md` (Italian).
 
+## 2026-11-29 — Renamed to D.A.M.N.
+
+The project was "Drone Remote ID Sentinel" while the folder and the GitHub
+repository are `drone-activity-monitoring-node`. Now it is **D.A.M.N. —
+Drone Activity Monitoring Node** everywhere: `sentinel-core` -> `damn-core`
+(crate `damn_core`), `sentinel-fw` -> `damn-fw`. Older entries below were
+updated to the new paths.
+
 ## 2026-11-29 — Storage failure detection and internal-flash fallback (M12, part)
 
 Answering "if the card gets damaged, does the system notice?": before this,
@@ -12,7 +20,7 @@ outbox is on the card), and the healthcheck kept reporting "alive".
 
 ### Done
 
-- `sentinel-core/src/storage.rs`: `StorageHealth`. Every write to the card
+- `damn-core/src/storage.rs`: `StorageHealth`. Every write to the card
   (`Shared::check`) reports its outcome; 3 consecutive failures = *failing*.
   Real writes are the only check (drone passages, the `CLOCK` row of every
   NTP sync, every 3 h). No test writes: a first version probed every 60 s
@@ -96,7 +104,7 @@ on a board**: expect a round of fixes once the ESP32-S3 arrives.
 - `firmware/src/main.rs`: self-test -> SD -> config -> state -> capture ->
   pipeline thread (frames, 1 Hz tick, heartbeat every 60 s with frame
   counters, drops, free heap) -> service loop on the main thread.
-- `sentinel-core/src/capture.rs`: the Wi-Fi/BLE pre-filters and the BLE 5
+- `damn-core/src/capture.rs`: the Wi-Fi/BLE pre-filters and the BLE 5
   fragment reassembler live in the core crate so they are tested on the
   laptop. New tests check on real captures that the Wi-Fi pre-filter keeps
   every frame with Remote ID and drops ordinary beacons (21 of 63 in the
@@ -144,7 +152,7 @@ on a board**: expect a round of fixes once the ESP32-S3 arrives.
 
 ### Problems found and how they were fixed
 
-- **LLVM Xtensa backend crash** while compiling `sentinel-core`:
+- **LLVM Xtensa backend crash** while compiling `damn-core`:
   `Cannot select: XtensaISD::PCREL_WRAPPER TargetConstantPool [2 x float]`
   inside serde_json's `f32` deserialisation. Present at every opt-level.
   The ESP32-S3 FPU is single precision, so `f32` constants go through the
@@ -169,7 +177,7 @@ built and tested without hardware.
 
 ### Done
 
-- **`sentinel-core`** crate covering milestones M2–M11 apart from the radio:
+- **`damn-core`** crate covering milestones M2–M11 apart from the radio:
   - `config`: parses `config.txt` (`key = value`), compiled defaults,
     warnings instead of errors, degraded modes (no Wi-Fi / no Telegram).
     Secrets are never shown in `Debug` output or warnings.

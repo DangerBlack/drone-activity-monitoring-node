@@ -1,4 +1,4 @@
-# CLAUDE.md — Drone Remote ID Sentinel (Rust / ESP32-S3)
+# CLAUDE.md — D.A.M.N., Drone Activity Monitoring Node (Rust / ESP32-S3)
 
 > File di contesto per Claude Code. Scopo, vincoli, architettura e convenzioni.
 > Leggilo sempre prima di proporre modifiche al codice.
@@ -384,7 +384,7 @@ Due crate **separati** (non workspace: target e toolchain diversi).
 |-- CLAUDE.md
 |-- config.example.txt          # template da copiare sulla SD come config.txt
 |-- rustfmt.toml
-|-- sentinel-core/              # logica board-independent, `cargo test` su laptop
+|-- damn-core/              # logica board-independent, `cargo test` su laptop
 |   |-- src/
 |   |   |-- config.rs           # config.txt -> Config (default, warning, mai panic)
 |   |   |-- clock.rs            # Timestamp SYNCED/UNSYNCED, sync NTP, drift
@@ -413,9 +413,9 @@ Due crate **separati** (non workspace: target e toolchain diversi).
         `-- platform.rs         # impl Platform: Wi-Fi on-demand, SNTP, EspHttpConnection
 ```
 
-Regola: tutto cio' che non tocca hardware va in `sentinel-core`, con test.
+Regola: tutto cio' che non tocca hardware va in `damn-core`, con test.
 Il firmware implementa solo `RawFrame` in ingresso e `app::Platform`.
-Su ESP-IDF la SD montata e' un path VFS: `sentinel-core` usa `std::fs`.
+Su ESP-IDF la SD montata e' un path VFS: `damn-core` usa `std::fs`.
 
 ### Comportamenti decisi in implementazione (oltre al testo sopra)
 - **APPEAR ritardato fino a record completo**: BT4 manda un tipo di messaggio
@@ -507,10 +507,10 @@ vale sempre una consulenza.
 
 ## 17. Stato avanzamento
 
-- **sentinel-core**: config (M2 logica), decode+trust (M3), tabella (M5),
+- **damn-core**: config (M2 logica), decode+trust (M3), tabella (M5),
   evidence log (M6), clock (M7 logica), outbox + NetService (M8 logica),
   Telegram (M9), snooze (M10), healthcheck (M11 logica) -> fatti e testati
-  su laptop (`cd sentinel-core && cargo test`): 47 test, inclusi pcap reali
+  su laptop (`cd damn-core && cargo test`): 47 test, inclusi pcap reali
   OpenDroneID (Wi-Fi beacon, NAN, BT5 Long Range) e spoofer noti (tutti
   `SPOOFED` con firma dello strumento).
 - **firmware**: scritti e compilati sd.rs (M2), rid_capture.rs (M4: NimBLE

@@ -1,11 +1,11 @@
 #![allow(dead_code)]
-pub use sentinel_core::fixtures as captures;
+pub use damn_core::fixtures as captures;
 
 use remoteid::capture;
-use sentinel_core::decode::RawFrame;
+use damn_core::decode::RawFrame;
 
 #[allow(unused_imports)]
-pub use sentinel_core::fixtures::{dji_beacon, BLE_ADDR};
+pub use damn_core::fixtures::{dji_beacon, BLE_ADDR};
 
 pub fn data(name: &str) -> Vec<u8> {
     std::fs::read(format!("{}/tests/data/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()

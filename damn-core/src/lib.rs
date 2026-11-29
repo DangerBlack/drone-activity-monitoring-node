@@ -1,4 +1,4 @@
-//! Drone Remote ID Sentinel — logica indipendente dalla board.
+//! D.A.M.N. (Drone Activity Monitoring Node) — logica indipendente dalla board.
 //!
 //! Tutto cio' che non tocca la radio ne' l'hardware vive qui ed e' testato
 //! con `cargo test` sul laptop. Il firmware ESP32-S3 (`../firmware`) fornisce

@@ -1,9 +1,9 @@
 [package]
-name = "sentinel-core"
+name = "damn-core"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
-description = "Board-independent logic of the Drone Remote ID Sentinel: config, decode + trust, drone table, evidence log, outbox, snooze, Telegram."
+description = "Board-independent logic of D.A.M.N. (Drone Activity Monitoring Node): config, decode + trust, drone table, evidence log, outbox, snooze, Telegram."
 license = "MIT"
 publish = false
 

@@ -6,8 +6,8 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::{captures, BLE_ADDR};
-use sentinel_core::decode::{Decoder, DecoderConfig, RawFrame, Sighting};
-use sentinel_core::{remoteid, Transport, Verdict};
+use damn_core::decode::{Decoder, DecoderConfig, RawFrame, Sighting};
+use damn_core::{remoteid, Transport, Verdict};
 
 fn run(frames: &[(u64, RawFrame)], synced: bool) -> (BTreeMap<String, Sighting>, Decoder) {
     let mut dec = Decoder::new(DecoderConfig::default());
@@ -122,7 +122,7 @@ fn known_spoofers_are_flagged_spoofed() {
 /// beacons of nearby access points.
 #[test]
 fn wifi_prefilter_on_real_captures() {
-    use sentinel_core::capture::wifi_is_candidate;
+    use damn_core::capture::wifi_is_candidate;
     for file in [
         "odid_wifi_sample.pcap",
         "odid_wifi_bcn_sample.pcap",
@@ -151,7 +151,7 @@ fn wifi_prefilter_on_real_captures() {
 
 #[test]
 fn ble_prefilter_and_reassembly() {
-    use sentinel_core::capture::{ble_is_candidate, FragStatus, Reassembler};
+    use damn_core::capture::{ble_is_candidate, FragStatus, Reassembler};
     for f in captures::ADV_FRAMES {
         assert!(ble_is_candidate(f));
     }

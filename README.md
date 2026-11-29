@@ -1,4 +1,4 @@
-# Drone Remote ID Sentinel
+# D.A.M.N. — Drone Activity Monitoring Node
 
 An always-on ESP32-S3 device that passively listens for drone **Remote ID**
 broadcasts (ASTM F3411 / EN 4709-002, plus DJI DroneID over Wi-Fi). When a
@@ -17,7 +17,7 @@ drones' channels. The full design spec (in Italian) is in [`CLAUDE.md`](CLAUDE.m
 
 | Path | What it is |
 |---|---|
-| `sentinel-core/` | All board-independent logic, tested on a laptop with `cargo test`. |
+| `damn-core/` | All board-independent logic, tested on a laptop with `cargo test`. |
 | `firmware/` | ESP-IDF (`std`) binary for `xtensa-esp32s3-espidf`. Only the hardware parts are here. |
 | `config.example.txt` | Template for `config.txt` on the SD card (credentials + tuning). |
 | `docs/DEVLOG.md` | Development log: what was done, decisions, open questions. |
@@ -30,7 +30,7 @@ different targets and toolchains.
 ### Logic tests (no hardware, stable Rust)
 
 ```bash
-cd sentinel-core
+cd damn-core
 cargo test
 ```
 
@@ -83,5 +83,5 @@ it is back.
   and trust engine.
 - [`Mattbusel/remoteid-esp32`](https://github.com/Mattbusel/remoteid-esp32)
   (MIT): `detector.rs` was the model for `decode.rs`; `captures.rs` provided
-  the baked-in test frames (`sentinel-core/src/fixtures.rs`).
-- OpenDroneID sample captures (Apache-2.0), see `sentinel-core/tests/data/`.
+  the baked-in test frames (`damn-core/src/fixtures.rs`).
+- OpenDroneID sample captures (Apache-2.0), see `damn-core/tests/data/`.

@@ -8,12 +8,12 @@ use std::fs;
 use std::path::Path;
 
 use common::{captures, BLE_ADDR};
-use sentinel_core::app::{self, Layout, NetService, Pipeline, Platform};
-use sentinel_core::config;
-use sentinel_core::storage;
-use sentinel_core::decode::RawFrame;
-use sentinel_core::drone_table::EventKind;
-use sentinel_core::telegram::{Http, HttpResponse, Telegram};
+use damn_core::app::{self, Layout, NetService, Pipeline, Platform};
+use damn_core::config;
+use damn_core::storage;
+use damn_core::decode::RawFrame;
+use damn_core::drone_table::EventKind;
+use damn_core::telegram::{Http, HttpResponse, Telegram};
 use serde_json::{json, Value};
 
 const UNIX_BASE_MS: u64 = 1_795_950_000_000; // 2026-11-29T11:00:00Z
@@ -281,8 +281,8 @@ fn spoofed_drone_is_logged_and_notified_with_verdict() {
     let id = ob.sendable_ids().remove(0);
     let rec = ob.get(&id).unwrap().clone();
     drop(ob);
-    let msgs = sentinel_core::notify::render(&rec);
-    let sentinel_core::notify::Part::Text(text) = &msgs[0].part else { panic!() };
+    let msgs = damn_core::notify::render(&rec);
+    let damn_core::notify::Part::Text(text) = &msgs[0].part else { panic!() };
     assert!(text.contains("🚨") && text.contains("Firma spoofer nota: jjshoots/RemoteIDSpoofer"), "{text}");
     assert!(text.contains("nessun Basic ID"));
 }
