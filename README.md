@@ -1,11 +1,10 @@
 # D.A.M.N. — Drone Activity Monitoring Node
 
-> [!WARNING]
-> **Experimental, not yet field-tested.** The logic is covered by tests on
-> a laptop, but the firmware has never run on a real ESP32-S3 nor been
-> checked against a real drone. Radio capture (especially BLE 5 Long Range),
-> SD handling and Telegram delivery may not work yet. Do not rely on it as
-> your only record of an incident. Progress is tracked in
+> [!NOTE]
+> **Early version.** Runs on real hardware (Freenove ESP32-S3): Bluetooth
+> capture, decoding, SD evidence log, Telegram and webhook delivery work in
+> bench tests. Not yet checked against a real drone, nor Wi-Fi capture: do
+> not rely on it as your only record of an incident yet. Progress in
 > [`docs/DEVLOG.md`](docs/DEVLOG.md).
 
 An always-on ESP32-S3 device that passively listens for drone **Remote ID**
