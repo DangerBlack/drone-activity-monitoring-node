@@ -53,6 +53,11 @@ espflash flash --port /dev/ttyACMx --flash-size 16mb \
 The default partition table is too small for Bluetooth + Wi-Fi: use the
 firmware's.
 
+**Bench mode**: `cargo build --features auto` makes the tester start a new
+spot every 30 s by itself. Useful on the desk to compare receiver
+settings (it is how the Bluetooth/Wi-Fi share was tuned, see
+`docs/DEVLOG.md`). Rebuild without the feature before going in the field.
+
 ## In the field
 
 - Power it from a power bank (any USB-C port).
