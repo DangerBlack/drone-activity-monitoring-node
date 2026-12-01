@@ -18,7 +18,8 @@ power-up and placement. No soldering is needed.
 | 1 | **USB-C power supply, 5 V ≥ 1 A**, and a USB-C data cable | The device is always on. A phone charger is fine; avoid PC ports that sleep. |
 
 Optional: a plastic enclosure (not metal: it blocks the radio), and a
-second microSD card as a spare.
+second microSD card as a spare. A parametric 3D-printable case is in
+[`hardware/case/`](../hardware/case/README.md).
 
 ## Wiring
 
