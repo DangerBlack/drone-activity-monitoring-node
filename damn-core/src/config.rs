@@ -134,6 +134,43 @@ fn redact(v: &Option<String>) -> &'static str {
     }
 }
 
+impl Config {
+    /// Stable fingerprint of the effective settings (FNV-1a 64, 16 hex
+    /// digits). Comments, spacing and key order in `config.txt` do not
+    /// change it; any changed value does (secrets included, which is why it
+    /// is a hash and never the values themselves).
+    pub fn fingerprint(&self) -> String {
+        let o = |v: &Option<String>| v.clone().unwrap_or_default();
+        let canon = format!(
+            "ssid={}\0pass={}\0tg={}\0chat={}\0hook={}\0hc={}\0ntp={}\0hci={:?}\0dis={}\0trk={}\0snz={}\0wto={}\0ch={}\0cap={}\0sd={},{},{},{}",
+            o(&self.wifi_ssid),
+            o(&self.wifi_password),
+            o(&self.telegram_token),
+            o(&self.telegram_chat),
+            o(&self.webhook_url),
+            o(&self.healthcheck_url),
+            self.ntp_interval_s,
+            self.healthcheck_interval_s,
+            self.disappear_timeout_s,
+            self.track_interval_s,
+            self.snooze_duration_s,
+            self.wifi_connect_timeout_s,
+            self.wifi_channel,
+            self.log_max_bytes,
+            self.sd_cs,
+            self.sd_sck,
+            self.sd_mosi,
+            self.sd_miso,
+        );
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in canon.bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        format!("{h:016x}")
+    }
+}
+
 impl fmt::Debug for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Mai stampare segreti: solo se sono impostati o no. L'SSID non e'
@@ -414,5 +451,15 @@ mod tests {
         let (c, w) = load(Path::new("/definitely/not/here/config.txt"));
         assert_eq!(c.mode(), Mode::Offline);
         assert!(w[0].message.contains("not readable"));
+    }
+
+    #[test]
+    fn fingerprint_ignores_layout_but_not_values() {
+        let a = parse("# comment\nwifi_ssid = Casa\ntelegram_token=1:A\n").0;
+        let b = parse("telegram_token = 1:A   ; other comment\n\n   wifi_ssid=Casa\n").0;
+        let c = parse("wifi_ssid=Casa\ntelegram_token=1:B\n").0;
+        assert_eq!(a.fingerprint(), b.fingerprint());
+        assert_ne!(a.fingerprint(), c.fingerprint());
+        assert_eq!(a.fingerprint().len(), 16);
     }
 }

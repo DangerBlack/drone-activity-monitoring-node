@@ -568,3 +568,58 @@ fn webhook_only_and_no_channel_at_all() {
     net.run_window(&mut p);
     assert_eq!(p.health_urls, ["https://hc-ping.com/abc/fail"]);
 }
+
+#[test]
+fn online_notice_once_per_configuration() {
+    let sd = tempfile::tempdir().unwrap();
+    fs::write(sd.path().join("config.txt"), format!("{CFG}webhook_url={HOOK}\n")).unwrap();
+    let layout = Layout::new(sd.path());
+    let (cfg, _) = config::load(&layout.config());
+    let boot = |p: &mut Mock| {
+        let (shared, _) = app::boot(&layout, &cfg, 0).unwrap();
+        let mut net = NetService::new(&cfg, &layout, shared);
+        let new = net.config_is_new();
+        if new {
+            let text = damn_core::notify::online_text(&cfg, "0.1.0", 1, "SD card", net.config_id());
+            net.announce_online(text);
+        }
+        let rep = net.run_window(p);
+        (new, rep)
+    };
+
+    // First boot, Telegram down: the webhook gets it, the id is NOT saved.
+    let mut p = Mock::new();
+    p.tg_down = true;
+    p.now = 1_000;
+    let (new, _) = boot(&mut p);
+    assert!(new);
+    assert_eq!(p.hooks.iter().filter(|h| h["alert"] == "online").count(), 1);
+    assert!(!layout.config_id().exists(), "not all channels had it");
+
+    // Reboot with Telegram up: announced again, now on both, id saved.
+    p.tg_down = false;
+    p.now = 2_000;
+    let (new, _) = boot(&mut p);
+    assert!(new, "previous announcement was incomplete");
+    let tg = p.sends();
+    assert!(tg.iter().any(|(_, b)| b["text"].as_str().unwrap_or("").contains("D.A.M.N. online")), "{tg:?}");
+    assert!(layout.config_id().exists());
+
+    // Boot loop with the same configuration: silence.
+    for i in 0..5 {
+        p.calls.clear();
+        let hooks = p.hooks.len();
+        p.now = 3_000 + i;
+        let (new, _) = boot(&mut p);
+        assert!(!new);
+        assert!(p.sends().is_empty());
+        assert_eq!(p.hooks.len(), hooks);
+    }
+
+    // Changed setting -> new fingerprint -> announced again.
+    let mut cfg2 = cfg.clone();
+    cfg2.disappear_timeout_s = 90;
+    assert_ne!(cfg.fingerprint(), cfg2.fingerprint());
+    let (shared, _) = app::boot(&layout, &cfg2, 0).unwrap();
+    assert!(NetService::new(&cfg2, &layout, shared).config_is_new());
+}

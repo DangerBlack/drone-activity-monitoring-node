@@ -44,6 +44,16 @@ Later the same day:
   A PSRAM stack for the pipeline was rejected: it cannot write to the
   internal flash fallback.
 
+- Bench test with one Bluetooth address (raw HCI, BT5 extended
+  advertising commands with a legacy PDU; the controller rejects the
+  legacy commands while BlueZ uses extended advertising): one
+  transmitter, 101 frames decoded, APPEAR and DEPART on Telegram and
+  webhook. Pipeline stack peak ~41.5 KB of 64.
+- "Online" notice once per configuration: FNV-1a fingerprint of the
+  effective settings, saved in `state/config-id.txt` only after every
+  channel got the message. Verified on the board: announced on the first
+  boot, silent on the reboot.
+
 Open:
 - The first Wi-Fi connection attempt sometimes times out (20 s), the next
   one connects in ~6 s.

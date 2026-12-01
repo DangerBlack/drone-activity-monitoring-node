@@ -67,6 +67,10 @@ impl Layout {
     pub fn boot_counter(&self) -> PathBuf {
         self.state().join("boot.txt")
     }
+    /// Fingerprint of the last configuration announced as "online".
+    pub fn config_id(&self) -> PathBuf {
+        self.state().join("config-id.txt")
+    }
     pub fn snooze(&self) -> PathBuf {
         self.state().join("snooze.txt")
     }
@@ -370,6 +374,10 @@ pub struct NetService {
     health_reported_failing: bool,
     next_try: u64,
     fail_streak: u32,
+    config_id_path: PathBuf,
+    config_fp: String,
+    /// The current configuration has been announced (or needs no announcement).
+    config_announced: bool,
 }
 
 /// URL healthchecks.io per segnalare "vivo ma guasto".
@@ -413,7 +421,32 @@ impl NetService {
             health_reported_failing: false,
             next_try: 0,
             fail_streak: 0,
+            config_id_path: layout.config_id(),
+            config_fp: cfg.fingerprint(),
+            config_announced: true,
         }
+    }
+
+    /// The configuration differs from the last one announced as online (or
+    /// none was ever announced).
+    pub fn config_is_new(&self) -> bool {
+        match std::fs::read_to_string(&self.config_id_path) {
+            Ok(s) => s.trim() != self.config_fp,
+            Err(_) => true,
+        }
+    }
+
+    /// Short form of the configuration fingerprint, for messages.
+    pub fn config_id(&self) -> &str {
+        &self.config_fp[..8]
+    }
+
+    /// Sends `text` once on every channel; when all have it, the fingerprint
+    /// is saved so the same configuration is not announced again (a boot
+    /// loop does not flood the chat).
+    pub fn announce_online(&mut self, text: impl Into<String>) {
+        lock(&self.shared.storage).set_online(text);
+        self.config_announced = false;
     }
 
     /// Canali configurati.
@@ -510,6 +543,12 @@ impl NetService {
         // 4) flush outbox, canali indipendenti.
         let tg = self.tg.take();
         self.send_alerts(tg.as_ref(), p, &mut rep);
+        if !self.config_announced && lock(&self.shared.storage).online_delivered(&self.channels()) {
+            match fsutil::replace(&self.config_id_path, format!("{}\n", self.config_fp).as_bytes()) {
+                Ok(()) => self.config_announced = true,
+                Err(e) => rep.errors.push(format!("config id not saved: {e}")),
+            }
+        }
         if let Some(tg) = &tg {
             self.poll_updates(tg, p, &mut rep);
         }
@@ -549,7 +588,7 @@ impl NetService {
                         rep.alerts += 1;
                     }
                     Err(e) => {
-                        rep.errors.push(format!("SD alert ({}): {e}", ch.as_str()));
+                        rep.errors.push(format!("alert {} ({}): {e}", a.kind(), ch.as_str()));
                         break; // questo canale e' giu': gli altri continuano
                     }
                 }

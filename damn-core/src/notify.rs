@@ -156,3 +156,28 @@ pub fn render(r: &Record) -> Vec<Message> {
         }
     }
 }
+
+/// "Online" notice sent once per configuration (see
+/// [`crate::app::NetService::announce_online`]).
+pub fn online_text(cfg: &crate::config::Config, firmware: &str, boot: u64, storage: &str, config_id: &str) -> String {
+    let mut chans = Vec::new();
+    if cfg.has_telegram() {
+        chans.push("Telegram");
+    }
+    if cfg.has_webhook() {
+        chans.push("webhook");
+    }
+    format!(
+        "✅ D.A.M.N. online: new configuration applied.\n\
+         Firmware {firmware}, boot #{boot}\n\
+         Wi-Fi: {}\n\
+         Notifications: {}\n\
+         Healthcheck: {}\n\
+         Storage: {storage}\n\
+         Config id: {config_id}\n\
+         Listening for Remote ID (Bluetooth + Wi-Fi). This message is sent once per configuration.",
+        cfg.wifi_ssid.as_deref().unwrap_or("(none)"),
+        if chans.is_empty() { "none".to_string() } else { chans.join(" + ") },
+        if cfg.healthcheck_url.is_some() { "on" } else { "off" },
+    )
+}

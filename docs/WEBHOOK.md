@@ -11,7 +11,7 @@ server. Telegram and the webhook are **independent channels**:
   and a channel that already delivered is never re-sent;
 - the Telegram **Snooze** button affects Telegram only. The webhook always
   receives every APPEAR and DEPART; filter on the receiving side;
-- SD card alerts are sent on both.
+- SD card alerts and the "online" notice are sent on both.
 
 Delivery is at-least-once, like Telegram: after a crash or a network error
 the same notification can arrive twice. Use `id` to de-duplicate.
@@ -94,7 +94,7 @@ Real output for one of the test drones (BLE 4, take-off position):
 - When the SD card is failing the notification is sent from memory and has
   `"saved_on_sd": false` (the text says so too).
 
-## SD card alert
+## Alerts (SD card, online)
 
 ```json
 {
@@ -107,8 +107,18 @@ Real output for one of the test drones (BLE 4, take-off position):
 }
 ```
 
-`alert` is `failing`, `recovered` or `boot` (booted without the card, or
-card back with evidence recovered from internal memory).
+`alert` is one of:
+
+- `failing`, `recovered`: the SD card stopped / started again accepting
+  writes;
+- `boot`: booted without the card, or card back with evidence recovered
+  from internal memory;
+- `online`: first boot with a new configuration ("online, all good", with
+  Wi-Fi name, channels, storage and a short config id). Sent **once per
+  configuration**: the device keeps a fingerprint (hash) of the settings in
+  `state/config-id.txt` once every channel has the message, so reboots and
+  boot loops stay silent; changing any value in `config.txt` sends it
+  again.
 
 ## n8n in two nodes
 

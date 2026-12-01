@@ -454,6 +454,16 @@ Su ESP-IDF la SD montata e' un path VFS: `damn-core` usa `std::fs`.
   10 min -> riavvio (non con un drone presente, salvo +30 min).
   Nessuna scrittura di prova (usura SD): la verifica sono le scritture
   vere (passaggi di droni, riga `CLOCK` a ogni NTP, ogni 3 h).
+- **Avviso "online" una volta per configurazione**: all'avvio si calcola
+  un'impronta (FNV-1a) della config effettiva; se diversa da
+  `state/config-id.txt` -> messaggio "online" su tutti i canali (Wi-Fi,
+  canali, storage, id breve). L'impronta si salva solo quando tutti i
+  canali l'hanno ricevuto: un bootloop non manda raffiche.
+- **Stack**: il decoder usa ~28 KB, la pipeline ha picchi ~43.5 KB. Il
+  thread pipeline (64 KB) si crea per primo all'avvio (RAM interna non
+  ancora frammentata), esegue l'autotest e poi riceve il lavoro. TLS e
+  buffer Wi-Fi/lwIP in PSRAM. Lo stack in PSRAM per la pipeline e'
+  escluso: deve poter scrivere sulla flash interna.
 - **Riserva in flash interna** (partizione `storage`, ~9.9 MB, `/flash`):
   copia di config.txt e contatore boot; senza SD all'avvio si lavora li'
   (avviso + healthcheck `/fail` per tutto il boot); quando la SD torna le
@@ -520,17 +530,19 @@ vale sempre una consulenza.
 - **damn-core**: config (M2 logica), decode+trust (M3), tabella (M5),
   evidence log (M6), clock (M7 logica), outbox + NetService (M8 logica),
   Telegram (M9), snooze (M10), healthcheck (M11 logica) -> fatti e testati
-  su laptop (`cd damn-core && cargo test`): 51 test, inclusi pcap reali
+  su laptop (`cd damn-core && cargo test`): 53 test, inclusi pcap reali
   OpenDroneID (Wi-Fi beacon, NAN, BT5 Long Range) e spoofer noti (tutti
   `SPOOFED` con firma dello strumento).
 - **firmware**: scritti e compilati sd.rs (M2), rid_capture.rs (M4: NimBLE
   ext scan 1M + coded PHY, Wi-Fi promiscuous), platform.rs (M7/M8: Wi-Fi
   on-demand, SNTP, HTTPS), main.rs (thread pipeline + loop servizio).
-  MAI eseguiti su hardware. Prima `. ~/export-esp.sh`. Partizioni in
+  Provati su hardware dal 2026-12-01 (Freenove FNK0099): cattura BLE,
+  decode, log SD, Telegram, webhook, healthcheck OK con un test al banco
+  (vedi docs/DEVLOG.md). Manca un drone vero e la cattura Wi-Fi. Prima `. ~/export-esp.sh`. Partizioni in
   `firmware/partitions.csv` (app 6 MB, immagine ~2 MB; `storage` FAT
   ~9.9 MB di riserva). Rilevamento SD guasta + riserva in flash: fatti
   (parte di M12). ATTENZIONE: niente
   deserializzazione serde di `f32` sul target (crash LLVM Xtensa). Checklist
   del primo flash in docs/DEVLOG.md.
-- Board non ancora arrivata: nessuna prova su hardware.
+- Primo avvio su hardware fatto (2026-12-01); log in docs/DEVLOG.md.
 

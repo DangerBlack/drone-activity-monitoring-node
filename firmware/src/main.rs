@@ -185,6 +185,14 @@ fn main() {
 
     // --- WIFI_SERVICE (this thread) --------------------------------------
     let mut net = NetService::new(&cfg, &layout, shared.clone());
+    // "Online" notice once per configuration: a boot loop does not flood.
+    if net.config_is_new() {
+        let boot_no = damn_core::fsutil::read_u64(&layout.boot_counter()).ok().flatten().unwrap_or(0);
+        let storage = if on_sd { "SD card" } else { "internal flash (SD card missing!)" };
+        log::info!("new configuration {}: announcing it", net.config_id());
+        let text = damn_core::notify::online_text(&cfg, env!("CARGO_PKG_VERSION"), boot_no, storage, net.config_id());
+        net.announce_online(text);
+    }
     loop {
         let now = plat.mono_ms();
         if net.due(now) {

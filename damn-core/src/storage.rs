@@ -35,12 +35,14 @@ pub enum Alert {
     Failing(String),
     /// The card works again after a reported outage.
     Recovered(String),
+    /// First boot with a new configuration: "online, all good".
+    Online(String),
 }
 
 impl Alert {
     pub fn text(&self) -> &str {
         match self {
-            Alert::Boot(t) | Alert::Failing(t) | Alert::Recovered(t) => t,
+            Alert::Boot(t) | Alert::Failing(t) | Alert::Recovered(t) | Alert::Online(t) => t,
         }
     }
 
@@ -49,6 +51,7 @@ impl Alert {
             Alert::Boot(_) => "boot",
             Alert::Failing(_) => "failing",
             Alert::Recovered(_) => "recovered",
+            Alert::Online(_) => "online",
         }
     }
 }
@@ -68,6 +71,8 @@ pub struct StorageHealth {
     /// Alert text + channels it was delivered on.
     boot_alert: Option<(String, u8)>,
     recovered: Option<(String, u8)>,
+    /// "Online" notice for a new configuration + channels it was delivered on.
+    online: Option<(String, u8)>,
     /// Running on the internal fallback (no SD): degraded for the whole boot.
     degraded: bool,
     /// Total failed writes since boot (diagnostics).
@@ -136,6 +141,17 @@ impl StorageHealth {
         self.boot_alert = Some((text.into(), 0));
     }
 
+    /// Announce a new configuration ("online, all good") on every channel.
+    pub fn set_online(&mut self, text: impl Into<String>) {
+        self.online = Some((text.into(), 0));
+    }
+
+    /// The online notice was delivered on all of `channels` (`false` when
+    /// there is none).
+    pub fn online_delivered(&self, channels: &[Channel]) -> bool {
+        matches!(&self.online, Some((_, m)) if channels.iter().all(|c| m & c.bit() != 0))
+    }
+
     /// Booted without the SD card (evidence on the internal fallback): the
     /// healthcheck reports failure for the whole boot.
     pub fn set_degraded(&mut self, text: impl Into<String>) {
@@ -172,6 +188,11 @@ impl StorageHealth {
                 out.push(Alert::Recovered(t.clone()));
             }
         }
+        if let Some((t, m)) = &self.online {
+            if todo(*m) {
+                out.push(Alert::Online(t.clone()));
+            }
+        }
         out
     }
 
@@ -186,6 +207,11 @@ impl StorageHealth {
             Alert::Failing(_) => self.alerted |= b,
             Alert::Recovered(_) => {
                 if let Some((_, m)) = &mut self.recovered {
+                    *m |= b;
+                }
+            }
+            Alert::Online(_) => {
+                if let Some((_, m)) = &mut self.online {
                     *m |= b;
                 }
             }
