@@ -1,0 +1,31 @@
+[package]
+name = "range-tester"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Range tester for D.A.M.N.: ordinary BLE + Wi-Fi beacons (not Remote ID) to map the receiver's coverage"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "range-tester"
+harness = false
+
+[profile.release]
+opt-level = "s"
+debug = true
+
+[profile.dev]
+debug = true
+opt-level = "z"
+
+[dependencies]
+log = "0.4"
+esp-idf-svc = "0.54"
+
+[build-dependencies]
+embuild = "0.33"
+
+[package.metadata.esp-idf-sys]
+esp_idf_tools_install_dir = "global"
+esp_idf_sdkconfig_defaults = ["sdkconfig.defaults"]

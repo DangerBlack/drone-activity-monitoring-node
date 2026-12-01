@@ -1,0 +1,4 @@
+# ESP32-S3 e' Xtensa: serve la toolchain Rust di Espressif installata da
+# `espup install --targets esp32s3`.
+[toolchain]
+channel = "esp"
