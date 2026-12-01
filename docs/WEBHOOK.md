@@ -192,6 +192,7 @@ The same drone leaving:
 | `online` | First boot with a new configuration. Sent **once per configuration**: the device keeps a fingerprint (hash) of the settings in `state/config-id.txt` once every channel has the message, so reboots and boot loops stay silent; changing any value in `config.txt` sends it again. | `✅ D.A.M.N. online` |
 | `failing` | The SD card stopped accepting writes (3 in a row). Evidence is not being saved; notifications go on from memory. | `⚠️ SD card failing` |
 | `recovered` | The card accepts writes again after a `failing`. | `✅ SD card writable again` |
+| `range` | A spot of the range tester ([`tools/range-tester`](../tools/range-tester/README.md)) was heard: best RSSI per radio. | `📶 Range test - spot` |
 | `boot` | Booted without a readable card (evidence on internal memory), or the card is back and the evidence saved on internal memory was copied to it. | `⚠️ SD card not readable at boot` / `✅ SD card available again` |
 
 Alerts are not queued on the card (it may be the thing that is broken):

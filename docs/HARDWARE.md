@@ -156,6 +156,11 @@ Troubleshooting:
 
 ## Placement
 
+To check coverage before fixing the device in place, use the range tester
+([`tools/range-tester`](../tools/range-tester/README.md)): a second board
+that you carry around; the device reports, spot by spot, which radios it
+hears and how strongly.
+
 - **Indoors, close to a window** on the side you want to watch, as high as
   possible. The PCB antenna has medium-short range: walls and metal cut it
   down a lot.

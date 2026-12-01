@@ -54,7 +54,19 @@ Later the same day:
   channel got the message. Verified on the board: announced on the first
   boot, silent on the reboot.
 
+- Range tester (`tools/range-tester`, second ESP32-S3): BOOT = next spot,
+  15 s of BLE 1M + BLE coded + Wi-Fi beacon (not Remote ID). Receiver
+  side in `damn-core/src/range.rs`: 10 s gathering per spot, `RANGE` log
+  row, one report per spot on every channel. Desk test: spot 1 heard on
+  all three radios (BLE 47 frames, coded 44, Wi-Fi 1), report delivered
+  on Telegram and webhook.
+
 Open:
+- Wi-Fi capture gets little airtime: on the desk only 1 beacon in 10 s
+  was caught against ~100 sent, while BLE got 47. Likely the continuous
+  BLE scan (window = interval, both PHYs) starving Wi-Fi in the radio
+  coexistence. Matters for DJI Wi-Fi Remote ID. To tune (scan duty cycle
+  or coexistence preference), measuring with the range tester.
 - The first Wi-Fi connection attempt sometimes times out (20 s), the next
   one connects in ~6 s.
 - No real drone seen yet.
