@@ -11,7 +11,7 @@ power-up and placement. No soldering is needed.
 
 | # | Part | Notes |
 |---|------|-------|
-| 1 | **ESP32-S3 DevKit with ESP32-S3-WROOM-1 N16R8** (16 MB flash, 8 MB octal PSRAM), pin headers soldered | The "DevKitC-1" layout. PCB antenna (WROOM-1, not -1U). Clones work if they use the same module. |
+| 1 | **ESP32-S3 DevKit with ESP32-S3-WROOM-1 N16R8** (16 MB flash, 8 MB octal PSRAM), pin headers soldered | Tested: Freenove FNK0099. The Espressif DevKitC-1 and its clones work too (see [Wiring](#wiring)). PCB antenna (WROOM-1, not -1U). |
 | 1 | **microSD SPI module** with on-board 3.3 V regulator and level shifter | The common blue "Micro SD Card Adapter" (6 pins: GND, VCC, MISO, MOSI, SCK, CS). Powered from **5 V**. |
 | 6 | **Dupont jumper wires, female–female**, 10–20 cm | Keep them short: long SPI wires cause SD errors. |
 | 1 | **microSD card, 4–32 GB, FAT32** | A cheap card is fine: the device writes a few MB a year. See [SD card](#sd-card). |
@@ -23,38 +23,46 @@ second microSD card as a spare. A parametric 3D-printable case is in
 
 ## Wiring
 
-Six wires, all on the same side of the DevKitC-1 (header **J1**, the one
-with 3V3 at the top).
+Six wires. **Always follow the labels printed on the board**, not pin
+positions: boards differ. Two layouts are shown below.
 
-| SD module pin | ESP32-S3 pin | J1 position (DevKitC-1) | Wire colour (suggested) |
-|---------------|--------------|------------------------:|-------------------------|
-| GND  | **GND**    | 22 | black  |
-| VCC  | **5V**     | 21 | red    |
-| CS   | **GPIO10** | 16 | orange |
-| MOSI | **GPIO11** | 17 | yellow |
-| SCK  | **GPIO12** | 18 | green  |
-| MISO | **GPIO13** | 19 | blue   |
+| SD module pin | ESP32-S3 pin |
+|---------------|--------------|
+| GND  | **GND**    |
+| VCC  | **5V**     |
+| CS   | **GPIO10** |
+| MOSI | **GPIO11** |
+| SCK  | **GPIO12** |
+| MISO | **GPIO13** |
+
+### Freenove ESP32-S3 (FNK0099), the board this project was tested on
+
+20 pins per side. With the USB ports at the bottom, GPIO10–13 and 5V are
+the last pins of the **left** header, and **GND is on the right header**
+(last pin at the bottom, next to 19): the GND wire crosses the board.
 
 ```
-  ESP32-S3-DevKitC-1, header J1                 microSD SPI module
-  (left side, USB ports at the bottom)
+  left header (USB at the bottom)            right header
 
-   1  3V3                                       +-----------------+
-   2  3V3                                       |   [ microSD ]   |
-   3  RST                                       |                 |
-   4  IO4                                       |                 |
-  ..  ...                                       |                 |
-  15  IO9                                       |                 |
-  16  IO10 o------------- orange -------------o | CS              |
-  17  IO11 o------------- yellow -------------o | MOSI            |
-  18  IO12 o------------- green --------------o | SCK             |
-  19  IO13 o------------- blue ---------------o | MISO            |
-  20  IO14                                      |                 |
-  21  5V   o------------- red ----------------o | VCC             |
-  22  GND  o------------- black --------------o | GND             |
-                                                +-----------------+
-        [USB] [UART]
+   3V3                                          TX
+   ...                                          ...
+   9                                            21
+   10  o--- CS                                  20
+   11  o--- MOSI                                19
+   12  o--- SCK                                 GND o--- GND
+   13  o--- MISO
+   14      (free)
+   5V  o--- VCC
+          [USB] [USB]
 ```
+
+(The right header is drawn shortened; the two headers end at the same
+height.)
+
+### Espressif ESP32-S3-DevKitC-1 and clones with its layout
+
+22 pins per side; all six wires on header **J1** (3V3 at the top): GPIO10–13
+at positions 16–19, 5V at 21, GND at 22.
 
 Rules:
 
@@ -67,8 +75,8 @@ Rules:
   PSRAM.
 - The pin order on the SD module varies between makers: follow its
   labels, not the drawing.
-- Clone boards sometimes move pins around: always follow the **labels
-  printed on the board**, not the position numbers above.
+- Clone boards move pins around: always follow the **labels printed on
+  the board**.
 - Nothing else is connected. No resistors or capacitors are needed (the
   module has its own pull-ups).
 
@@ -99,11 +107,13 @@ is back and the device is power-cycled, that evidence is moved to
 
 ## USB ports and flashing
 
-The DevKitC-1 has two USB-C ports:
+The board has two USB-C ports:
 
 - **UART** (also labelled COM): USB-to-serial bridge, connected to the
   default serial console. **Use this one** for flashing and for watching
-  the logs.
+  the logs. On the Freenove board it is a CH343 and shows up as
+  `/dev/ttyACM0` on Linux. With the ports at the bottom and the
+  components facing you, it is the right one (under the BOOT button).
 - **USB**: the chip's native USB. Also works for flashing; use it if the
   UART port is not recognised.
 
