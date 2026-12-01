@@ -623,3 +623,41 @@ fn online_notice_once_per_configuration() {
     let (shared, _) = app::boot(&layout, &cfg2, 0).unwrap();
     assert!(NetService::new(&cfg2, &layout, shared).config_is_new());
 }
+
+#[test]
+fn range_test_spot_is_logged_and_notified_once() {
+    use damn_core::range::{Radio, RangeMonitor};
+    let sd = tempfile::tempdir().unwrap();
+    fs::write(sd.path().join("config.txt"), format!("{CFG}webhook_url={HOOK}\n")).unwrap();
+    let layout = Layout::new(sd.path());
+    let (cfg, _) = config::load(&layout.config());
+    let (shared, _) = app::boot(&layout, &cfg, 0).unwrap();
+    let mut net = NetService::new(&cfg, &layout, shared.clone());
+    let mut p = Mock::new();
+    p.now = 1_000;
+    net.run_window(&mut p);
+    p.calls.clear();
+
+    let mut m = RangeMonitor::new();
+    m.on_probe(4, Radio::Ble, Some(-83), 5_000);
+    m.on_probe(4, Radio::LongRange, Some(-77), 6_000);
+    for r in m.tick(15_000) {
+        shared.range_report(shared.now(15_000), &r);
+    }
+    assert!(net.due(16_000), "a pending report opens a service window");
+    p.now = 16_000;
+    let rep = net.run_window(&mut p);
+    assert!(rep.errors.is_empty(), "{rep:?}");
+    let tg: Vec<_> = p.sends().into_iter().filter(|(_, b)| b["text"].as_str().unwrap_or("").contains("Range test - spot 4")).collect();
+    assert_eq!(tg.len(), 1);
+    assert_eq!(p.hooks.iter().filter(|h| h["alert"] == "range").count(), 1);
+    assert!(read_logs(&layout.logs()).iter().any(|l| l.contains("RANGE") && l.contains("spot=4 ble=-83dBm/1 coded=-77dBm/1 wifi=none")));
+
+    // next window: nothing sent again
+    p.calls.clear();
+    let hooks = p.hooks.len();
+    p.now = 200_000;
+    net.run_window(&mut p);
+    assert!(p.sends().is_empty());
+    assert_eq!(p.hooks.len(), hooks);
+}

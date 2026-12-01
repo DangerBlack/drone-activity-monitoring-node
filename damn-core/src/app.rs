@@ -124,6 +124,12 @@ impl Shared {
         }
     }
 
+    /// A range test spot is complete: `RANGE` log row + notification.
+    pub fn range_report(&self, at: Timestamp, r: &crate::range::RangeReport) {
+        self.log_system(at, "RANGE", &r.log_note());
+        lock(&self.storage).push_range(r.text());
+    }
+
     /// Scrive una riga di sistema nel log.
     pub fn log_system(&self, at: Timestamp, kind: &str, note: &str) {
         let r = lock(&self.evidence).append(&LogRow::system(at, kind, note));
@@ -543,6 +549,7 @@ impl NetService {
         // 4) flush outbox, canali indipendenti.
         let tg = self.tg.take();
         self.send_alerts(tg.as_ref(), p, &mut rep);
+        lock(&self.shared.storage).prune_range(&self.channels());
         if !self.config_announced && lock(&self.shared.storage).online_delivered(&self.channels()) {
             match fsutil::replace(&self.config_id_path, format!("{}\n", self.config_fp).as_bytes()) {
                 Ok(()) => self.config_announced = true,

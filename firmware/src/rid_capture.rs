@@ -11,6 +11,9 @@
 //! they only copy bytes and `try_send`. When the channel is full the frame is
 //! dropped and counted ([`stats`]); nothing ever blocks the radio.
 //!
+//! Frames of the range tester (`tools/range-tester`, not Remote ID) are
+//! recognised first and gathered per spot ([`range_tick`]).
+//!
 //! Receive-only: nothing here transmits.
 //!
 //! Map used: `src/ble_scan.rs` of Mattbusel/remoteid-esp32 (MIT) for the
@@ -26,6 +29,7 @@ use esp_idf_svc::ble::HostEvent;
 use esp_idf_svc::sys;
 use damn_core::capture::{ble_is_candidate, wifi_is_candidate, FragStatus, Reassembler};
 use damn_core::decode::RawFrame;
+use damn_core::range::{self, Radio, RangeMonitor, RangeReport};
 
 /// A captured frame with its uptime (ms).
 pub type Captured = (u64, RawFrame);
@@ -69,6 +73,32 @@ fn push(raw: RawFrame, counter: &AtomicU32) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
         }
     }
+}
+
+// --------------------------------------------------------- range test ----
+
+/// Frames of the range tester (`tools/range-tester`): gathered here, never
+/// sent to the decoder.
+static RANGE: Mutex<Option<RangeMonitor>> = Mutex::new(None);
+static RANGE_SEEN: AtomicU32 = AtomicU32::new(0);
+
+fn range_probe(spot: u16, radio: Radio, rssi: Option<i8>) {
+    let Some(sink) = SINK.get() else { return };
+    let now = sink.boot.elapsed().as_millis() as u64;
+    RANGE_SEEN.fetch_add(1, Ordering::Relaxed);
+    let mut m = RANGE.lock().unwrap_or_else(|e| e.into_inner());
+    m.get_or_insert_with(RangeMonitor::new).on_probe(spot, radio, rssi, now);
+}
+
+/// Range test spots whose gathering time is over (pipeline thread, 1 Hz).
+pub fn range_tick(now_ms: u64) -> Vec<RangeReport> {
+    let mut m = RANGE.lock().unwrap_or_else(|e| e.into_inner());
+    m.as_mut().map(|m| m.tick(now_ms)).unwrap_or_default()
+}
+
+/// Range tester frames received since boot.
+pub fn range_frames() -> u32 {
+    RANGE_SEEN.load(Ordering::Relaxed)
 }
 
 // ---------------------------------------------------------------- BLE ----
@@ -165,9 +195,11 @@ fn on_ext_report(addr: [u8; 6], sid: u8, status: u32, data: &[u8], rssi: i8) {
         r.get_or_insert_with(Reassembler::new).push(a, sid, status, data)
     };
     if let Some(adv) = whole {
-        // Keep ordinary phones/earbuds out of the channel.
-        if ble_is_candidate(&adv) {
-            let rssi = (rssi != 127).then_some(rssi);
+        let rssi = (rssi != 127).then_some(rssi);
+        if let Some((spot, radio)) = range::ble_probe(&adv) {
+            range_probe(spot, radio, rssi);
+        } else if ble_is_candidate(&adv) {
+            // Keep ordinary phones/earbuds out of the channel.
             push(RawFrame::Ble { addr: a, adv, rssi }, &BLE_SEEN);
         }
     }
@@ -204,7 +236,9 @@ unsafe extern "C" fn wifi_rx(buf: *mut core::ffi::c_void, kind: sys::wifi_promis
     let rssi = pkt.rx_ctrl.rssi() as i8;
     let frame = unsafe { core::slice::from_raw_parts(pkt.payload.as_ptr(), len) };
     let frame = &frame[..len.saturating_sub(4)]; // drop FCS
-    if wifi_is_candidate(frame) {
+    if let Some(spot) = range::wifi_probe(frame) {
+        range_probe(spot, Radio::Wifi, Some(rssi));
+    } else if wifi_is_candidate(frame) {
         push(RawFrame::Wifi { frame: frame.to_vec(), rssi: Some(rssi) }, &WIFI_SEEN);
     }
 }

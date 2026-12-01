@@ -252,6 +252,10 @@ fn start_pipeline(
                 if now - last_tick >= 1_000 {
                     last_tick = now;
                     pipe.tick(now);
+                    for r in rid_capture::range_tick(now) {
+                        log::info!("{}", r.log_note());
+                        shared.range_report(shared.now(now), &r);
+                    }
                 }
                 if now - last_beat >= 60_000 {
                     last_beat = now;
@@ -274,7 +278,7 @@ fn heartbeat(pipe: &Pipeline, shared: &app::Shared, now: u64) {
     let stack_free = unsafe { esp_idf_svc::sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut()) };
     log::info!(
         "alive {}s: drones={} tx={} frames ble={ble} wifi={wifi} dropped={dropped} ok={} ignored={} \
-         ble_scans={scans} outbox={} mem_queue={} storage={} storage_errors={} heap_free={free} stack_free={stack_free} synced={}",
+         ble_scans={scans} outbox={} mem_queue={} storage={} storage_errors={} heap_free={free} stack_free={stack_free} range_frames={} synced={}",
         now / 1000,
         shared.drones_present.load(Ordering::Relaxed),
         d.transmitters(),
@@ -284,6 +288,7 @@ fn heartbeat(pipe: &Pipeline, shared: &app::Shared, now: u64) {
         app::lock(&shared.fallback).len(),
         storage_state(shared),
         app::lock(&shared.storage).total_errors,
+        rid_capture::range_frames(),
         app::lock(&shared.clock).is_synced(),
     );
 }

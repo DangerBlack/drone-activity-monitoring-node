@@ -21,6 +21,7 @@ pub mod fixtures;
 pub mod fsutil;
 pub mod notify;
 pub mod outbox;
+pub mod range;
 pub mod snooze;
 pub mod storage;
 pub mod telegram;

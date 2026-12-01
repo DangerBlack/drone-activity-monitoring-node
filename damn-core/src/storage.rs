@@ -21,6 +21,9 @@ use std::io;
 use crate::clock::human_duration;
 use crate::outbox::Channel;
 
+/// Range test reports kept until delivered.
+const MAX_RANGE: usize = 16;
+
 /// Consecutive write failures before the storage is declared failing.
 pub const FAIL_THRESHOLD: u32 = 3;
 /// Failing this long -> the firmware restarts to re-initialise the card.
@@ -37,12 +40,14 @@ pub enum Alert {
     Recovered(String),
     /// First boot with a new configuration: "online, all good".
     Online(String),
+    /// Range test report (one per spot of the range tester).
+    Range(String),
 }
 
 impl Alert {
     pub fn text(&self) -> &str {
         match self {
-            Alert::Boot(t) | Alert::Failing(t) | Alert::Recovered(t) | Alert::Online(t) => t,
+            Alert::Boot(t) | Alert::Failing(t) | Alert::Recovered(t) | Alert::Online(t) | Alert::Range(t) => t,
         }
     }
 
@@ -52,6 +57,7 @@ impl Alert {
             Alert::Failing(_) => "failing",
             Alert::Recovered(_) => "recovered",
             Alert::Online(_) => "online",
+            Alert::Range(_) => "range",
         }
     }
 }
@@ -73,6 +79,8 @@ pub struct StorageHealth {
     recovered: Option<(String, u8)>,
     /// "Online" notice for a new configuration + channels it was delivered on.
     online: Option<(String, u8)>,
+    /// Range test reports + channels each was delivered on.
+    range: Vec<(String, u8)>,
     /// Running on the internal fallback (no SD): degraded for the whole boot.
     degraded: bool,
     /// Total failed writes since boot (diagnostics).
@@ -152,6 +160,19 @@ impl StorageHealth {
         matches!(&self.online, Some((_, m)) if channels.iter().all(|c| m & c.bit() != 0))
     }
 
+    /// Queues a range test report for every channel (oldest dropped past 16).
+    pub fn push_range(&mut self, text: impl Into<String>) {
+        if self.range.len() >= MAX_RANGE {
+            self.range.remove(0);
+        }
+        self.range.push((text.into(), 0));
+    }
+
+    /// Forgets the range reports already delivered on all of `channels`.
+    pub fn prune_range(&mut self, channels: &[Channel]) {
+        self.range.retain(|(_, m)| !channels.iter().all(|c| m & c.bit() != 0));
+    }
+
     /// Booted without the SD card (evidence on the internal fallback): the
     /// healthcheck reports failure for the whole boot.
     pub fn set_degraded(&mut self, text: impl Into<String>) {
@@ -193,6 +214,7 @@ impl StorageHealth {
                 out.push(Alert::Online(t.clone()));
             }
         }
+        out.extend(self.range.iter().filter(|(_, m)| todo(*m)).map(|(t, _)| Alert::Range(t.clone())));
         out
     }
 
@@ -212,6 +234,11 @@ impl StorageHealth {
             }
             Alert::Online(_) => {
                 if let Some((_, m)) = &mut self.online {
+                    *m |= b;
+                }
+            }
+            Alert::Range(t) => {
+                if let Some((_, m)) = self.range.iter_mut().find(|(x, _)| x == t) {
                     *m |= b;
                 }
             }
