@@ -18,6 +18,9 @@
 //!
 //! LED (GPIO2) on while transmitting. Pressing BOOT again during the 15 s
 //! moves on to the next spot.
+//!
+//! Built with `--features auto` it starts a new spot every 30 s by itself
+//! (desk measurements, e.g. tuning the receiver's radio coexistence).
 
 use std::time::{Duration, Instant};
 
@@ -69,9 +72,12 @@ fn main() {
     let mut spot: u16 = 0;
     let mut until: Option<Instant> = None;
     let mut was_pressed = false;
+    let mut idle_since = Instant::now();
     loop {
         let pressed = button.is_low();
-        if pressed && !was_pressed {
+        // Bench mode: behave as if BOOT were pressed 15 s after each burst.
+        let auto = cfg!(feature = "auto") && until.is_none() && idle_since.elapsed() >= BURST;
+        if (pressed && !was_pressed) || auto {
             spot = spot.wrapping_add(1);
             log::info!("spot {spot}: transmitting for {} s", BURST.as_secs());
             stop_all(&mut wifi);
@@ -85,6 +91,7 @@ fn main() {
             stop_all(&mut wifi);
             let _ = led.set_low();
             until = None;
+            idle_since = Instant::now();
             log::info!("spot {spot}: done, walk to the next spot and press BOOT");
         }
         std::thread::sleep(Duration::from_millis(30)); // also debounces

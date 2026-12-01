@@ -2,7 +2,8 @@
 //!
 //! - **BLE**: NimBLE extended discovery (`ble_gap_ext_disc`), passive, on
 //!   both the 1M PHY (legacy + BT5 extended advertising) and the coded PHY
-//!   (BT5 Long Range). Chained advertising fragments are reassembled.
+//!   (BT5 Long Range), half of the radio time (see [`SCAN_WINDOW`]).
+//!   Chained advertising fragments are reassembled.
 //! - **Wi-Fi**: promiscuous mode on one channel, management frames only.
 //!   Only beacons carrying a Remote ID / DJI vendor element and NAN service
 //!   discovery frames are copied out of the Wi-Fi task.
@@ -107,6 +108,18 @@ pub fn range_frames() -> u32 {
 /// the mutex is for Rust's sake).
 static FRAGMENTS: Mutex<Option<Reassembler>> = Mutex::new(None);
 
+/// BLE scan interval and window (units of 0.625 ms). The controller opens
+/// one window per PHY (1M, then coded) in every interval, so Bluetooth gets
+/// 2 x window / interval of the one radio and Wi-Fi capture the rest.
+///
+/// Measured on the desk with the range tester (frames caught in 10 s, ~100
+/// sent per radio): window = interval gave BLE ~45 / coded ~45 / Wi-Fi 1-3
+/// (Wi-Fi starved); 25% per PHY gives ~22 / ~22 / ~45; 5% gives ~5 / ~3 /
+/// ~85. 25% per PHY (50% Bluetooth, 50% Wi-Fi) is the balance: still ~2
+/// BLE frames/s per PHY, while DJI Wi-Fi Remote ID becomes visible.
+const SCAN_ITVL: u16 = 0x50; // 50 ms
+const SCAN_WINDOW: u16 = 0x14; // 12.5 ms per PHY
+
 /// Coded PHY scanning was refused once: scan on 1M only from then on.
 static CODED_REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -130,11 +143,9 @@ fn start_scan() {
         log::error!("BLE: ble_hs_id_infer_auto failed rc={rc}");
         return;
     }
-    // Interval = window: listen continuously. With both PHYs enabled the
-    // controller alternates between them.
-    let mut uncoded = sys::ble_gap_ext_disc_params { itvl: 0x50, window: 0x50, ..Default::default() };
+    let mut uncoded = sys::ble_gap_ext_disc_params { itvl: SCAN_ITVL, window: SCAN_WINDOW, ..Default::default() };
     uncoded.set_passive(1);
-    let mut coded = sys::ble_gap_ext_disc_params { itvl: 0x50, window: 0x50, ..Default::default() };
+    let mut coded = sys::ble_gap_ext_disc_params { itvl: SCAN_ITVL, window: SCAN_WINDOW, ..Default::default() };
     coded.set_passive(1);
     // duration 0 = forever, no duplicate filtering: Remote ID repeats the
     // same address with changing content and we need every frame.

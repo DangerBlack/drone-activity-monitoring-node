@@ -19,6 +19,10 @@ debug = true
 debug = true
 opt-level = "z"
 
+[features]
+# Bench mode: a new spot every 30 s without pressing BOOT (desk measurements).
+auto = []
+
 [dependencies]
 log = "0.4"
 esp-idf-svc = "0.54"

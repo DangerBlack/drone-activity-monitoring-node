@@ -62,11 +62,20 @@ Later the same day:
   on Telegram and webhook.
 
 Open:
-- Wi-Fi capture gets little airtime: on the desk only 1 beacon in 10 s
-  was caught against ~100 sent, while BLE got 47. Likely the continuous
-  BLE scan (window = interval, both PHYs) starving Wi-Fi in the radio
-  coexistence. Matters for DJI Wi-Fi Remote ID. To tune (scan duty cycle
-  or coexistence preference), measuring with the range tester.
+- Wi-Fi capture was starved by the BLE scan: measured with the range
+  tester in bench mode (`--features auto`, a spot every 30 s), frames
+  caught in 10 s against ~100 sent per radio:
+
+  | BLE scan window per PHY | BLE 1M | BLE coded | Wi-Fi |
+  |---|---|---|---|
+  | 100% (before) | 40–52 | 43–56 | 1–3 |
+  | 50% | 40–47 | 31–48 | 0–1 |
+  | **25% (chosen)** | 17–26 | 20–27 | 41–53 |
+  | 5% | 2–7 | 2–5 | 79–87 |
+
+  The controller opens one window per PHY in each interval, so a 50%
+  window still meant 100% Bluetooth. Now 25% per PHY: half the radio time
+  each to Bluetooth and Wi-Fi.
 - The first Wi-Fi connection attempt sometimes times out (20 s), the next
   one connects in ~6 s.
 - No real drone seen yet.
