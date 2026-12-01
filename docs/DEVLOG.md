@@ -22,11 +22,32 @@ PSRAM, flashed through the UART port (CH343, `/dev/ttyACM0`).
   ESP-IDF v5.5.5 one built by esp-idf-sys was also tried and behaves the
   same. Not the cause, left as is.
 
+Later the same day:
+- SD timeout: wiring error. The guide assumed the DevKitC-1 layout; on the
+  Freenove board GND is on the other header. Guide fixed; the card mounts.
+- Bench test (one-off, authorised by the owner as an exception to the
+  passive-only rule for the PC, never the firmware): the laptop's Bluetooth
+  sent BT4 legacy ASTM frames (serial TEST-DAMN, fake position at sea) for
+  30 s. Captured, decoded, logged, Telegram APPEAR/DEPART delivered. The
+  laptop used one random address per advertising instance, so the device
+  also reported three `NOID-<mac>` transmitters: expected behaviour.
+- Webhook answered 404: the n8n node was set to GET. Fixed on the n8n side.
+- Pipeline stack peak after the first DEPART: ~43.5 KB of 48. A 64/96 KB
+  thread could not be created after Wi-Fi/BLE/outbox were up (internal
+  RAM fragmented: boot loop with "pthread: Failed to create task"). Fix:
+  the pipeline thread (64 KB) is created first at boot, runs the
+  self-test, then receives its job through a channel. That left too
+  little internal RAM for TLS (`ESP_ERR_HTTP_CONNECT`): mbedTLS and the
+  Wi-Fi/lwIP buffers now allocate in PSRAM
+  (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`, `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`).
+  Result: 20 queued notifications delivered, outbox empty, stable.
+  A PSRAM stack for the pipeline was rejected: it cannot write to the
+  internal flash fallback.
+
 Open:
-- `SD mount failed (ESP_ERR_TIMEOUT)`: the card does not answer. Check the
-  wiring (MISO/MOSI, VCC on 5V) and the card seating.
-- No Remote ID frame seen yet (no drone around): live capture still to be
-  verified with a real drone or a phone-based Remote ID test transmitter.
+- The first Wi-Fi connection attempt sometimes times out (20 s), the next
+  one connects in ~6 s.
+- No real drone seen yet.
 - One microSD card from the 2-pack was dead on arrival (write I/O errors in
   three readers); the second one formats fine.
 

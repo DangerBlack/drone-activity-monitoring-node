@@ -15,6 +15,11 @@ CONFIG_ESP_TASK_WDT_TIMEOUT_S=30
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_USE_MALLOC=y
+# Internal RAM is tight (Wi-Fi + BLE + the 64 KB pipeline stack): TLS and
+# the Wi-Fi/lwIP buffers go to PSRAM. Without this, HTTPS failed with
+# ESP_ERR_HTTP_CONNECT on hardware.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 
 # --- Bluetooth: NimBLE, solo osservatore, BLE5 extended adv + coded PHY ---
 CONFIG_BT_ENABLED=y

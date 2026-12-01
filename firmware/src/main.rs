@@ -37,10 +37,16 @@ mod selftest;
 /// is several seconds of headroom.
 const CHANNEL_DEPTH: usize = 256;
 
-/// Stack of every thread that runs the `remoteid` decoder (self-test,
-/// pipeline). Measured use: ~28 KB; 20 KB overflowed and corrupted the heap
-/// (interrupt watchdog in the log lock at the first boot on hardware).
-const DECODER_STACK: usize = 48 * 1024;
+/// Stack of the pipeline thread: self-test, then decoder + APPEAR/DEPART
+/// handling (log, outbox, notification texts). Measured on hardware: the
+/// decoder alone ~28 KB (20 KB overflowed and corrupted the heap), peak
+/// ~43.5 KB after the first DEPART. The `alive` line reports what is left
+/// (`stack_free`). It must be internal RAM (the pipeline writes to the
+/// internal flash when the SD is missing, which a PSRAM stack cannot do).
+const PIPELINE_STACK: usize = 64 * 1024;
+
+/// Work handed to the pipeline thread once the rest of the system is up.
+type PipelineJob = Box<dyn FnOnce() + Send>;
 
 fn main() {
     esp_idf_svc::sys::link_patches();
@@ -48,15 +54,23 @@ fn main() {
     let boot = Instant::now();
     log::info!("damn-fw {} starting (ESP32-S3, std/esp-idf)", env!("CARGO_PKG_VERSION"));
 
-    // The decoder needs ~28 KB of stack (measured on the board): more than
-    // the 20 KB main task, so the self-test runs in its own thread.
+    // The pipeline thread is created first, while the internal RAM is still
+    // unfragmented: after Wi-Fi, BLE and the outbox are loaded there is no
+    // 48 KB block left (seen on hardware: "pthread: Failed to create task").
+    // It runs the self-test (the decoder needs more stack than the 20 KB main
+    // task), then waits for its job.
+    let (job_tx, job_rx) = std::sync::mpsc::sync_channel::<PipelineJob>(1);
     std::thread::Builder::new()
-        .name("selftest".into())
-        .stack_size(DECODER_STACK)
-        .spawn(selftest::run)
-        .expect("spawn selftest thread")
-        .join()
-        .expect("selftest thread panicked");
+        .name("pipeline".into())
+        .stack_size(PIPELINE_STACK)
+        .spawn(move || {
+            selftest::run();
+            match job_rx.recv() {
+                Ok(job) => job(),
+                Err(_) => log::error!("pipeline job never arrived"),
+            }
+        })
+        .expect("spawn pipeline thread");
 
     let p = Peripherals::take().expect("peripherals taken twice");
     let sysloop = EspSystemEventLoop::take().expect("system event loop");
@@ -167,7 +181,7 @@ fn main() {
     }
 
     // --- LISTENING (pipeline thread) -------------------------------------
-    spawn_pipeline(&cfg, shared.clone(), rx, boot, !cfg.has_notifier());
+    start_pipeline(job_tx, &cfg, shared.clone(), rx, boot, !cfg.has_notifier());
 
     // --- WIFI_SERVICE (this thread) --------------------------------------
     let mut net = NetService::new(&cfg, &layout, shared.clone());
@@ -202,7 +216,8 @@ fn storage_restart_due(shared: &app::Shared, now: u64) -> bool {
         && (shared.drones_present.load(Ordering::Relaxed) == 0 || st.restart_due(now.saturating_sub(30 * 60_000)))
 }
 
-fn spawn_pipeline(
+fn start_pipeline(
+    job_tx: std::sync::mpsc::SyncSender<PipelineJob>,
     cfg: &Config,
     shared: Arc<app::Shared>,
     rx: std::sync::mpsc::Receiver<rid_capture::Captured>,
@@ -210,10 +225,8 @@ fn spawn_pipeline(
     no_notifier: bool,
 ) {
     let mut pipe = Pipeline::new(cfg, shared.clone());
-    std::thread::Builder::new()
-        .name("pipeline".into())
-        .stack_size(DECODER_STACK)
-        .spawn(move || {
+    job_tx
+        .send(Box::new(move || {
             let mut last_tick = 0u64;
             let mut last_beat = 0u64;
             loop {
@@ -240,8 +253,8 @@ fn spawn_pipeline(
                     }
                 }
             }
-        })
-        .expect("spawn pipeline thread");
+        }))
+        .expect("pipeline thread gone");
 }
 
 fn heartbeat(pipe: &Pipeline, shared: &app::Shared, now: u64) {
