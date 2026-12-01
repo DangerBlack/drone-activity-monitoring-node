@@ -37,13 +37,26 @@ mod selftest;
 /// is several seconds of headroom.
 const CHANNEL_DEPTH: usize = 256;
 
+/// Stack of every thread that runs the `remoteid` decoder (self-test,
+/// pipeline). Measured use: ~28 KB; 20 KB overflowed and corrupted the heap
+/// (interrupt watchdog in the log lock at the first boot on hardware).
+const DECODER_STACK: usize = 48 * 1024;
+
 fn main() {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
     let boot = Instant::now();
     log::info!("damn-fw {} starting (ESP32-S3, std/esp-idf)", env!("CARGO_PKG_VERSION"));
 
-    selftest::run();
+    // The decoder needs ~28 KB of stack (measured on the board): more than
+    // the 20 KB main task, so the self-test runs in its own thread.
+    std::thread::Builder::new()
+        .name("selftest".into())
+        .stack_size(DECODER_STACK)
+        .spawn(selftest::run)
+        .expect("spawn selftest thread")
+        .join()
+        .expect("selftest thread panicked");
 
     let p = Peripherals::take().expect("peripherals taken twice");
     let sysloop = EspSystemEventLoop::take().expect("system event loop");
@@ -199,7 +212,7 @@ fn spawn_pipeline(
     let mut pipe = Pipeline::new(cfg, shared.clone());
     std::thread::Builder::new()
         .name("pipeline".into())
-        .stack_size(24 * 1024)
+        .stack_size(DECODER_STACK)
         .spawn(move || {
             let mut last_tick = 0u64;
             let mut last_beat = 0u64;
@@ -236,9 +249,11 @@ fn heartbeat(pipe: &Pipeline, shared: &app::Shared, now: u64) {
     let d = pipe.decoder();
     // SAFETY: read-only query of the heap allocator.
     let free = unsafe { esp_idf_svc::sys::esp_get_free_heap_size() };
+    // SAFETY: read-only query about the calling task (the pipeline thread).
+    let stack_free = unsafe { esp_idf_svc::sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut()) };
     log::info!(
         "alive {}s: drones={} tx={} frames ble={ble} wifi={wifi} dropped={dropped} ok={} ignored={} \
-         ble_scans={scans} outbox={} mem_queue={} storage={} storage_errors={} heap_free={free} synced={}",
+         ble_scans={scans} outbox={} mem_queue={} storage={} storage_errors={} heap_free={free} stack_free={stack_free} synced={}",
         now / 1000,
         shared.drones_present.load(Ordering::Relaxed),
         d.transmitters(),

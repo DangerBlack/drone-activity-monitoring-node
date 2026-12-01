@@ -3,6 +3,33 @@
 Newest entries first. Each entry: what was done, decisions taken, what is
 still open. The design spec is `CLAUDE.md` (Italian).
 
+## 2026-12-01 — First boot on hardware
+
+Board: Freenove ESP32-S3 (FNK0099), chip rev v0.2, 16 MB flash, 8 MB octal
+PSRAM, flashed through the UART port (CH343, `/dev/ttyACM0`).
+
+- First boot: reboot loop, interrupt watchdog in `esp_log_impl_lock` right
+  after the self-test. Cause: **stack overflow**. The `remoteid` decoder
+  uses ~28 KB of stack (measured with `uxTaskGetStackHighWaterMark`); the
+  main task has 20 KB and the pipeline thread had 24 KB. The overflow
+  corrupted the heap (the log mutex). Fix: self-test in its own thread,
+  self-test and pipeline threads at 48 KB (`DECODER_STACK`); the `alive`
+  line now reports `stack_free` of the pipeline thread.
+- After the fix: self-test OK (BT4 ASTM and Wi-Fi DJI), internal flash
+  partition formatted and mounted, Wi-Fi promiscuous and BLE extended scan
+  (1M + coded PHY) start, stable for 3+ minutes, heap free ~8 MB.
+- espflash 4.7 flashes its own ESP-IDF v6.1 bootloader by default; the
+  ESP-IDF v5.5.5 one built by esp-idf-sys was also tried and behaves the
+  same. Not the cause, left as is.
+
+Open:
+- `SD mount failed (ESP_ERR_TIMEOUT)`: the card does not answer. Check the
+  wiring (MISO/MOSI, VCC on 5V) and the card seating.
+- No Remote ID frame seen yet (no drone around): live capture still to be
+  verified with a real drone or a phone-based Remote ID test transmitter.
+- One microSD card from the 2-pack was dead on arrival (write I/O errors in
+  three readers); the second one formats fine.
+
 ## 2026-11-29 — Webhook notification channel
 
 A second, independent notification channel: `webhook_url` in
